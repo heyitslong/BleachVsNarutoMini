@@ -16,6 +16,12 @@ namespace BleachVsNarutoMini.UI
     {
         public Canvas MapLayer { get; private set; }
         public Canvas GameCanvas { get; private set; }
+        private Grid _cameraLayer;
+        private readonly ScaleTransform _camScale = new(1, 1);
+        private readonly TranslateTransform _camTranslate = new(0, 0);
+        private double _currentCamZoom = 1.0;
+        private double _currentCamX = 0.0;
+        private double _currentCamY = 0.0;
         public HudView Hud { get; private set; }
         public MapData CurrentMap { get; private set; }
 
@@ -83,11 +89,24 @@ namespace BleachVsNarutoMini.UI
 
             MapLayer = new Canvas();
             GameCanvas = new Canvas { Background = Brushes.Transparent, ClipToBounds = true };
+
+            var camTransforms = new TransformGroup();
+            camTransforms.Children.Add(_camScale);
+            camTransforms.Children.Add(_camTranslate);
+
+            _cameraLayer = new Grid
+            {
+                Width = MapLibrary.Width,
+                Height = MapLibrary.Height,
+                RenderTransform = camTransforms
+            };
+            _cameraLayer.Children.Add(MapLayer);
+            _cameraLayer.Children.Add(GameCanvas);
+
             Hud = new HudView { Visibility = Visibility.Collapsed };
             _screenHost = new ContentControl();
 
-            root.Children.Add(MapLayer);
-            root.Children.Add(GameCanvas);
+            root.Children.Add(_cameraLayer);
             root.Children.Add(Hud);
             root.Children.Add(_screenHost);
 
@@ -120,6 +139,66 @@ namespace BleachVsNarutoMini.UI
             CompositionTarget.Rendering -= OnRendering;
             _running = false;
         }
+        private void ResetCamera()
+        {
+            _currentCamZoom = 1.0;
+            _currentCamX = 0.0;
+            _currentCamY = 0.0;
+            _camScale.ScaleX = 1.0;
+            _camScale.ScaleY = 1.0;
+            _camTranslate.X = 0.0;
+            _camTranslate.Y = 0.0;
+        }
+
+        private void UpdateCamera(double dt)
+        {
+            if (player1 == null || player2 == null) return;
+
+            const double stageW = MapLibrary.Width;   // 1024
+            const double stageH = MapLibrary.Height;  // 640
+            const double minZoom = 1.0;               // Xa hết cỡ: hiện toàn bộ sân đấu
+            const double maxZoom = 1.32;              // Đứng sát nhau: phóng to 1.32 lần
+
+            // 1. Lấy tâm của 2 nhân vật
+            double p1CenterX = player1.X + player1.Width / 2.0;
+            double p2CenterX = player2.X + player2.Width / 2.0;
+            double p1CenterY = player1.Y + player1.Height / 2.0;
+            double p2CenterY = player2.Y + player2.Height / 2.0;
+
+            double distanceX = Math.Abs(p1CenterX - p2CenterX);
+            double distanceY = Math.Abs(p1CenterY - p2CenterY);
+
+            // 2. Tính mức Zoom mục tiêu dựa trên khoảng cách 2 người
+            // Khoảng cách <= 180px -> phóng to tối đa (1.32x); >= 680px -> thu nhỏ hết cỡ (1.0x)
+            double effectiveDist = Math.Max(distanceX, distanceY * 1.4);
+            double t = Math.Clamp((effectiveDist - 180.0) / (680.0 - 180.0), 0.0, 1.0);
+            double targetZoom = maxZoom - t * (maxZoom - minZoom);
+
+            // 3. Tính điểm tâm camera cần nhìn vào (giữa 2 nhân vật, hơi ưu tiên tầm chân/mặt đất)
+            double midX = (p1CenterX + p2CenterX) / 2.0;
+            double midY = Math.Min(500.0, (p1CenterY + p2CenterY) / 2.0 + 35.0);
+
+            // Đưa điểm midX, midY về giữa màn hình sau khi nhân tỷ lệ Zoom
+            double targetX = (stageW / 2.0) - midX * targetZoom;
+            double targetY = (stageH / 2.0) - midY * targetZoom;
+
+            // 4. Khóa rìa camera không bao giờ lòi viền đen ngoài bản đồ
+            double minX = stageW - stageW * targetZoom; // <= 0
+            double minY = stageH - stageH * targetZoom; // <= 0
+            targetX = Math.Clamp(targetX, minX, 0.0);
+            targetY = Math.Clamp(targetY, minY, 0.0);
+
+            // 5. Nội suy mượt (Lerp) để camera lia êm khi 2 nhân vật tốc biến hoặc hất tung
+            double smooth = 1.0 - Math.Exp(-8.0 * dt);
+            _currentCamZoom += (targetZoom - _currentCamZoom) * smooth;
+            _currentCamX += (targetX - _currentCamX) * smooth;
+            _currentCamY += (targetY - _currentCamY) * smooth;
+
+            _camScale.ScaleX = _currentCamZoom;
+            _camScale.ScaleY = _currentCamZoom;
+            _camTranslate.X = _currentCamX;
+            _camTranslate.Y = _currentCamY;
+        }
 
         private void OnRendering(object? sender, EventArgs e)
         {
@@ -137,6 +216,7 @@ namespace BleachVsNarutoMini.UI
             player2.UpdateLogic(dt);
             player1.TryHit(player2);
             player2.TryHit(player1);
+            UpdateCamera(dt);
             for (int i = _projectiles.Count - 1; i >= 0; i--)
             {
                 var proj = _projectiles[i];
