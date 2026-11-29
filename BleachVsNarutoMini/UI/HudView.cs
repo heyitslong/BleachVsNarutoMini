@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 
 namespace BleachVsNarutoMini.UI
@@ -27,6 +28,13 @@ namespace BleachVsNarutoMini.UI
             };
 
             Children.Add(_bar);
+            // Viền đen bao quanh thanh máu
+            Children.Add(new Border
+            {
+                BorderBrush = Brushes.Black,
+                BorderThickness = new Thickness(2),
+                IsHitTestVisible = false
+            });
         }
 
         public void SetValue(double value, double max)
@@ -187,11 +195,12 @@ namespace BleachVsNarutoMini.UI
             {
                 Text = "PLAYER 1",
                 FontFamily = UiKit.BodyFont,
-                Foreground = new SolidColorBrush(Color.FromRgb(0x64, 0xB5, 0xF6)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x00, 0xE5, 0xFF)),
                 FontSize = 14,
                 FontWeight = FontWeights.Bold,
                 Margin = new Thickness(0, 0, 0, 4)
             };
+            _p1Name.Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 4, ShadowDepth = 1.5, Opacity = 1 };
             var p1Panel = new StackPanel();
             p1Panel.Children.Add(_p1Name);
             p1Panel.Children.Add(_p1Health);
@@ -236,6 +245,7 @@ namespace BleachVsNarutoMini.UI
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 0, 0, 4)
             };
+            _p2Name.Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 4, ShadowDepth = 1.5, Opacity = 1 };
             var p2Panel = new StackPanel();
             p2Panel.Children.Add(_p2Name);
             p2Panel.Children.Add(_p2Health);
