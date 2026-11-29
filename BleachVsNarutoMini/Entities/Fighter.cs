@@ -32,6 +32,7 @@ namespace BleachVsNarutoMini.Entities
         private const double ThrowChakraCost = 10;
         private const int MaxConsecutiveThrows = 2;          // [Phát thêm] Số lần ném phi tiêu liên tiếp tối đa
         private const double ThrowCooldown = 0.5;            // [Phát thêm] Thời gian chờ sau khi ném 2 lần liên tiếp (0.5 giây)
+        private const double ToadSummonChakraCost = 30;      // [Phát thêm] Chakra riêng cho chiêu S + J (triệu hồi cóc)
         private const double Special1ChakraCost = 90;
         private const double Special1Cooldown = 0.5;         // [Phát thêm] Thời gian chờ hồi Chiêu đặc biệt 1 (giây)
         private const double Special2ChakraCost = 90;
@@ -44,7 +45,7 @@ namespace BleachVsNarutoMini.Entities
 
         // [Phát thêm] Thông số thanh Chống đỡ (Guard)
         private const double MaxGuardValue = 45;             // Sức chịu đựng tối đa của thanh chống đỡ (45 điểm)
-        private const double GuardRegenPerSec = 12;          // Tốc độ hồi thanh chống đỡ mỗi giây khi không giữ nút đỡ
+        private const double GuardRegenPerSec = 12;          // Thời gian hồi thanh chống đỡ mỗi giây khi không giữ nút đỡ
         private const double GuardRegenDelay = 0.8;          // Thời gian chờ sau khi đỡ đòn mới bắt đầu hồi lại (giây)
         private const double GuardVisibleDuration = 1.5;     // Thời gian thanh chống đỡ hiện lên sau khi đỡ trúng đòn (giây)
 
@@ -63,6 +64,12 @@ namespace BleachVsNarutoMini.Entities
         private const double AirHitKnockbackSpeed = 60;      // Vận tốc đẩy lùi một ít nhỏ trên không ở các nhịp trước frame cuối
         private const double AirSuspendDuration = 0.25;      // Thời gian 2 nhân vật đứng trên không nếu đòn tiếp theo không trúng (giây)
         private const double AirSlamDownVelocity = 1150;     // Vận tốc rớt nhanh xuống đất ở tư thế nằm khi trúng frame cuối
+
+        // [Phát thêm] Thông số chiêu S + J (Triệu hồi cóc Gamabunta 18 frame) của Naruto
+        private const double ToadSummonUpVelocity = -440;    // Hơi dốc nhẹ lên trên thôi (không bị quá dốc)
+        private const double ToadSummonDashSpeed = 390;      // Tốc độ nhảy tới phía trước ở pha cóc ném xiên
+        private const double ToadSummonMaxJumpDist = 175;    // Phạm vi nhảy ngang ngắn vừa đủ đánh, không vọt quá dài
+        private const double ToadSummonSmokeDuration = 0.14; // Thời gian hiện frame 12 (khói bùng lên)
 
         // [Phát thêm] Thông số chiêu liên hoàn trên không S + I của Naruto (Special2 - 15 frames)
         private const double Sp2ChaseUpVelocity = -1160;     // Vận tốc nhảy đuổi theo đối thủ (nhanh hơn LaunchUpVelocity)
@@ -131,6 +138,13 @@ namespace BleachVsNarutoMini.Entities
         private bool _hasHeldAtApex;               // [Phát thêm] Đánh dấu đã dừng tại đỉnh quỹ đạo trong lượt bay hiện tại
         private double _airSuspendTimer;           // [Phát thêm] Bộ đếm giữ 2 nhân vật đứng trên không khi trúng nhảy đánh (0.25s)
         private bool _slamDustOnLand;              // [Phát thêm] Đánh dấu bung bụi khi chạm đất sau đòn đập từ trên không
+
+        // [Phát thêm] Biến điều khiển chiêu S + J (Triệu hồi cóc 18 frame) của Naruto
+        private bool _isToadSummonSJ;              // Đang chạy chiêu S + J (triệu hồi cóc)
+        private int _toadPhase;                    // 1: f1..8 triệu hồi + effect; 2: f9..11 cóc ném xiên tới khi chạm đất; 3: f12 khói bùng; 4: f13..18 khói tan & Naruto hiện lại
+        private double _toadJumpTraveled;          // Quãng đường cóc đã đi ngang ở pha 2
+        private bool _toadHitEnemy;                // Đã đánh trúng địch trong pha cóc nhảy chưa
+        private bool _toadEffectSpawned;           // Đã sinh hiệu ứng triệu hồi ở pha 1 chưa
 
         // [Phát thêm] Biến điều khiển chuỗi chiêu liên hoàn S + I của Naruto (Special2 - 15 frames) & khóa mục tiêu
         private bool _isComboLocked;               // Khóa không cho nhân vật bị trúng chiêu chạy thoát giữa combo
@@ -221,6 +235,11 @@ namespace BleachVsNarutoMini.Entities
         private bool IsNarutoRasengan =>
             _cfg.Ultimate.Count >= 38 &&
             _cfg.Ultimate.Prefix.StartsWith("Naruto/", StringComparison.OrdinalIgnoreCase);
+
+        // [Phát thêm] Nhận diện bộ 18 frame triệu hồi cóc của Naruto cho chiêu S + J
+        private bool IsNarutoToadSummonClip =>
+            _cfg.Special1.Count >= 18 &&
+            _cfg.Special1.Prefix.StartsWith("Naruto/", StringComparison.OrdinalIgnoreCase);
 
         private double BodyW => Width * _cfg.BodyWidthRatio;
         private double BodyOffsetX => (Width - BodyW) / 2;
@@ -319,8 +338,11 @@ namespace BleachVsNarutoMini.Entities
         private static bool IsActionDown(Key primary, Key secondary = Key.None) =>
             InputManager.IsKeyDown(primary) || (secondary != Key.None && InputManager.IsKeyDown(secondary));
 
-        public void UpdateLogic(double dt)
+        public virtual void UpdateLogic(double dt)
         {
+            if (State == FighterState.BeastBeam)
+                return;
+
             if (State == FighterState.Dead)
             {
                 // Vẫn cho phép vụ nổ đang phác tác hoàn tất hiệu ứng ngay cả khi mục tiêu vừa hết máu
@@ -521,7 +543,7 @@ namespace BleachVsNarutoMini.Entities
                     else OnNotEnoughChakra?.Invoke();
                 }
             }
-            // 2. Điều khiển khi đang giữ phím Đỡ (S / Down): mở khóa Ngồi đánh & 2 Chiêu đặc biệt
+            // 2. Điều khiển khi đang giữ phím Đỡ (S / Down): mở khóa S + J (triệu hồi cóc Naruto), Ngồi đánh & 2 Chiêu đặc biệt
             else if (State == FighterState.Block)
             {
                 TryTriggerBlockCombos(attackPressed, throwPressed, ultPressed);
@@ -578,6 +600,7 @@ namespace BleachVsNarutoMini.Entities
             bool isAirState = State == FighterState.Jump || State == FighterState.JumpAttack
                            || State == FighterState.JumpThrow || State == FighterState.Dash
                            || State == FighterState.Special2
+                           || (_isToadSummonSJ && _toadPhase == 2)
                            || State == FighterState.Knockdown || State == FighterState.Dead
                            || (State == FighterState.Hurt && _isAirHurt);
             if (!isAirState && !IsStandingOnSurface())
@@ -596,7 +619,7 @@ namespace BleachVsNarutoMini.Entities
                 case FighterState.Attack: UpdateAttack(dt); break;
                 case FighterState.JumpAttack: UpdateAirAction(_cfg.JumpAttack, false, dt); break;
                 case FighterState.JumpThrow: UpdateAirAction(_cfg.JumpThrow, true, dt); break;
-                case FighterState.CrouchAttack: UpdateOneShotClip(_cfg.CrouchAttack, dt); break;
+                case FighterState.CrouchAttack: UpdateNarutoToadSummonOrClip(dt); break;
                 case FighterState.Throw: UpdateThrow(dt); break;
                 case FighterState.Special1: UpdateSpecial1(dt); break;
                 case FighterState.Special2: UpdateSpecial2(dt); break;
@@ -625,12 +648,7 @@ namespace BleachVsNarutoMini.Entities
         private double GetTransformOrbChargeY(double orbSize) =>
             GetTransformHandPalmY() - orbSize * 0.5 - TransformOrbHandGap;
 
-        // [Phát thêm] Chiêu biến thân W + I của Naruto:
-        // - Stage 0 (Frame 1 -> 3, index 0..2): bắt đầu biến hình từ từ
-        // - Stage 1 (Frame 4 -> 9, index 3..8): xuất hiện cánh tay Chakra (frame 16..18) và gồng quả cầu phình to từ từ từ frame 4 tới frame 9;
-        //   tới khi quả cầu chạm ngưỡng to nhất thì frame cũng dừng đúng tại frame 9
-        // - Stage 2 (Frame 9, index 8): dừng lại chờ một khoảng thời gian (0.75s) trước khi ném
-        // - Stage 3 (Frame 10 -> 15, index 9..14): vung tay (frame 19..24) và ném xéo quả cầu xuống
+        // [Phát thêm] Chiêu biến thân W + I của Naruto
         private void UpdateTransform(double dt)
         {
             var clip = _cfg.Transform;
@@ -643,7 +661,6 @@ namespace BleachVsNarutoMini.Entities
             double handTargetY = FeetY + handOffsetY;
             double slowStartupFrameTime = Math.Max(clip.FrameTime, 0.11);
 
-            // --- STAGE 0: Chạy từ từ Frame 1 -> 3 (index 0..2) ---
             if (_transformStage == 0)
             {
                 SetClipImage(clip, _frame);
@@ -653,7 +670,6 @@ namespace BleachVsNarutoMini.Entities
                     _timer -= slowStartupFrameTime;
                     _frame++;
 
-                    // Khi Frame 4 (index 3) bắt đầu: xuất hiện cánh tay Chakra & bắt đầu gồng quả cầu
                     if (_frame >= 3)
                     {
                         _frame = 3;
@@ -661,7 +677,6 @@ namespace BleachVsNarutoMini.Entities
                         _transformStage = 1;
                         _transformChargeTimer = 0;
 
-                        // Cánh tay frame 16, 17, 18 tồn tại suốt thời gian gồng (TransformOrbChargeDuration) cộng thêm thời gian dừng chờ ném
                         double holdStageDuration = TransformOrbChargeDuration + TransformOrbHoldDuration;
                         OnSpawnEffect?.Invoke(new DustEffect(
                             clip.Prefix, 16, 3, holdStageDuration / 3.0,
@@ -669,7 +684,6 @@ namespace BleachVsNarutoMini.Entities
                             false, _cfg.FootPadding, FacingRight, 4,
                             this, FighterState.Transform, handRawOffsetX, handOffsetY, false));
 
-                        // Quả cầu đồng thời xuất hiện trên tay ở trên cao để gồng từ frame 4 -> 9
                         _transformOrbPhase = 1;
                         _transformOrbSize = TransformOrbChargeStartSize;
                         _transformOrbTraveled = 0;
@@ -689,20 +703,18 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // --- STAGE 1: Frame chạy từ từ từ 4 tới 9 (index 3..8) đồng bộ với độ phình quả cầu ---
             if (_transformStage == 1)
             {
                 _transformChargeTimer += dt;
                 double progress = Math.Clamp(_transformChargeTimer / TransformOrbChargeDuration, 0.0, 1.0);
 
-                // Chia đều 6 frame (index 3, 4, 5, 6, 7, 8) theo đúng tiến độ phình to của quả cầu
                 int targetFrame = Math.Min(8, 3 + (int)(progress * 6.0));
                 _frame = targetFrame;
                 SetClipImage(clip, _frame);
 
                 if (_transformChargeTimer >= TransformOrbChargeDuration)
                 {
-                    _frame = 8; // Chạm ngưỡng to nhất thì frame cũng dừng đúng tại Frame 9 (index 8)
+                    _frame = 8;
                     _timer = 0;
                     _transformChargeTimer = 0;
                     _transformStage = 2;
@@ -711,7 +723,6 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // --- STAGE 2: Quả cầu đã chạm ngưỡng cao nhất -> frame dừng tại Frame 9 chờ một thời gian (0.75s) ---
             if (_transformStage == 2)
             {
                 _frame = 8;
@@ -720,10 +731,9 @@ namespace BleachVsNarutoMini.Entities
                 if (_transformChargeTimer >= TransformOrbHoldDuration)
                 {
                     _transformStage = 3;
-                    _frame = 9; // Bắt đầu chạy tiếp Frame 10 -> 15 (index 9..14)
+                    _frame = 9;
                     _timer = 0;
 
-                    // Đồng thời frame 19 -> 24 (6 frame) cũng hoạt động khớp thời gian với frame 10 -> 15
                     int remainingFrames = Math.Max(1, clip.Count - 9);
                     double throwArmFrameTime = (remainingFrames * clip.FrameTime) / 6.0;
                     OnSpawnEffect?.Invoke(new DustEffect(
@@ -735,7 +745,6 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // --- STAGE 3: Chạy tiếp Frame 10 -> 15 (index 9..14) đồng thời với Frame 19 -> 24 để ném cầu ---
             int releaseFrame = Math.Min(11, clip.Count - 1);
             if (_frame >= releaseFrame && _transformOrbPhase == 1)
             {
@@ -758,7 +767,6 @@ namespace BleachVsNarutoMini.Entities
             _transformOrbDirectHit = false;
             _transformOrbHasDealtDamage = false;
 
-            // Đảm bảo điểm xuất phát không chạm sẵn vào tường ở sát mép màn hình
             double minStartX = StageMargin + 40;
             double maxStartX = Math.Max(minStartX + 40, StageWidth - StageMargin - 40);
             _transformOrbX = Math.Clamp(_transformOrbX + dir * 20, minStartX, maxStartX);
@@ -781,7 +789,7 @@ namespace BleachVsNarutoMini.Entities
             }
 
             double dx = targetX - _transformOrbX;
-            double dy = Math.Max(140, targetY - _transformOrbY); // Luôn có độ dốc xéo xuống ít nhất 140px
+            double dy = Math.Max(140, targetY - _transformOrbY);
             double dist = Math.Sqrt(dx * dx + dy * dy);
 
             _transformOrbVx = (dx / dist) * TransformOrbSpeed;
@@ -789,15 +797,11 @@ namespace BleachVsNarutoMini.Entities
             _transformOrbMaxDist = dist;
         }
 
-        // [Phát thêm] Cập nhật quả cầu Vĩ Thú Ngọc:
-        // - Phase 1: phình to dần từ frame 4 -> 9 ở Stage 1, giữ nguyên ở Stage 2 (0.75s)
-        // - Phase 2: bay xéo về phía địch (chỉ xét tường theo đúng hướng bay để không tự nổ khi đứng sát tường)
-        // - Phase 3: nổ ngay tại điểm va chạm/mặt đất và phóng to lên 560px để phần dưới tự nhiên chồi xuống đất một chút
+        // [Phát thêm] Cập nhật quả cầu Vĩ Thú Ngọc
         private void UpdateTransformOrb(double dt)
         {
             if (_transformOrbPhase == 0) return;
 
-            // Loop liên tục 4 frame hiệu ứng quả cầu trong suốt mọi giai đoạn
             _transformOrbAnimTimer += dt;
             while (_transformOrbAnimTimer >= 0.04)
             {
@@ -807,7 +811,6 @@ namespace BleachVsNarutoMini.Entities
 
             double dir = FacingRight ? 1 : -1;
 
-            // Phase 1: Phình to dần từ frame 4 -> 9 ở Stage 1 và giữ nguyên kích thước to trong lúc dừng chờ ở Stage 2
             if (_transformOrbPhase == 1)
             {
                 if (State != FighterState.Transform)
@@ -825,7 +828,6 @@ namespace BleachVsNarutoMini.Entities
                 _transformOrbX = X + Width / 2 + 6 * dir;
                 _transformOrbY = GetTransformOrbChargeY(_transformOrbSize);
             }
-            // Phase 2: Bay xéo về phía địch
             else if (_transformOrbPhase == 2)
             {
                 double step = TransformOrbSpeed * dt;
@@ -862,7 +864,6 @@ namespace BleachVsNarutoMini.Entities
 
                 if (hitEnemy && Opponent != null)
                 {
-                    // Trúng ngay người nhân vật từ đầu -> nổ ngay tại đúng người địch
                     _transformOrbDirectHit = true;
                     _transformOrbPhase = 3;
                     _transformOrbExpandTimer = 0;
@@ -887,28 +888,24 @@ namespace BleachVsNarutoMini.Entities
                 }
                 else if (_transformOrbTraveled >= _transformOrbMaxDist || hitStageEdge)
                 {
-                    // Không trúng trực tiếp -> quả cầu nổ ngay tại điểm chạm mặt đất/mục tiêu
                     _transformOrbDirectHit = false;
                     _transformOrbHasDealtDamage = false;
                     _transformOrbPhase = 3;
                     _transformOrbExpandTimer = 0;
                 }
             }
-            // Phase 3: Vụ nổ phác tác tại chỗ, loop và phóng to lên 560px để phần dưới tự nhiên chồi xuống đất một chút
             else if (_transformOrbPhase == 3)
             {
                 _transformOrbExpandTimer += dt;
                 double t = Math.Clamp(_transformOrbExpandTimer / TransformOrbExpandDuration, 0.0, 1.0);
                 _transformOrbSize = TransformOrbFlightSize + t * (TransformOrbMaxExplosionSize - TransformOrbFlightSize);
 
-                // Giữ tâm vụ nổ nằm gọn hai bên tường và không vượt quá mặt đất (để rìa dưới chồi nhẹ xuống đất)
                 double safeEdgeX = Math.Min(StageWidth * 0.22, 115);
                 _transformOrbX = Math.Clamp(_transformOrbX, StageMargin + safeEdgeX, Math.Max(StageMargin + safeEdgeX + 20, StageWidth - StageMargin - safeEdgeX));
                 _transformOrbY = Math.Clamp(_transformOrbY, 80, GroundY);
 
                 if (_transformOrbDirectHit)
                 {
-                    // Cuốn nhân vật dính chiêu vào trong tâm vụ nổ (vụ nổ ZIndex = 5 che đi nhân vật)
                     if (Opponent != null && !Opponent.IsDead)
                     {
                         Opponent._isComboLocked = true;
@@ -918,7 +915,6 @@ namespace BleachVsNarutoMini.Entities
                         Opponent.X = Opponent.ClampStageX(_transformOrbX - Opponent.BodyW / 2 - Opponent.BodyOffsetX);
                     }
 
-                    // Kết thúc vụ nổ: giáng nốt 60 máu (tổng 100 máu) và cho nhân vật nằm ngất trên đất
                     if (_transformOrbExpandTimer >= TransformOrbExpandDuration)
                     {
                         if (Opponent != null)
@@ -943,7 +939,6 @@ namespace BleachVsNarutoMini.Entities
                 }
                 else
                 {
-                    // Trường hợp không trúng từ đầu: kiểm tra nếu đối thủ dính rìa vụ nổ đang phác tác -> hất văng & ngất (60 máu)
                     if (!_transformOrbHasDealtDamage && Opponent != null && !Opponent.IsDead)
                     {
                         double oppCenterX = Opponent.BodyX + Opponent.BodyW / 2;
@@ -980,8 +975,6 @@ namespace BleachVsNarutoMini.Entities
                 }
             }
 
-            // Lúc gồng (Phase 1) dùng ZIndex = 2 (nằm sau cánh tay ZIndex = 4 để không che tay);
-            // Lúc bay & phát nổ (Phase 2-3) dùng ZIndex = 5 để che phủ nhân vật bị cuốn vào vụ nổ
             int orbZIndex = _transformOrbPhase == 1 ? 2 : 5;
 
             _transformOrbSpawnTick -= dt;
@@ -996,7 +989,7 @@ namespace BleachVsNarutoMini.Entities
             }
         }
 
-        // [Phát thêm] Tốc biến ra sau lưng đối thủ, thả hiệu ứng 2 đầu và chạy animation dịch chuyển (_cfg.Dash)
+        // [Phát thêm] Tốc biến ra sau lưng đối thủ, chừa khoảng cách vừa đủ đánh và chạy animation dịch chuyển (_cfg.Dash)
         private void PerformTeleport(bool keepUltimate = false)
         {
             if (Opponent == null) return;
@@ -1004,7 +997,7 @@ namespace BleachVsNarutoMini.Entities
             SpawnTeleportEffect();
 
             double oppCenterX = Opponent.BodyX + Opponent.BodyW / 2;
-            double behindOffset = (Opponent.BodyW + BodyW) / 2 + 6;
+            double behindOffset = (Opponent.BodyW + BodyW) / 2 + 34;
             double rawTargetX = Opponent.FacingRight
                 ? (oppCenterX - behindOffset - BodyW / 2)
                 : (oppCenterX + behindOffset - BodyW / 2);
@@ -1106,13 +1099,31 @@ namespace BleachVsNarutoMini.Entities
 
         private bool TryTriggerBlockCombos(bool attackPressed, bool throwPressed, bool ultPressed)
         {
+            // [Phát thêm] Đổi S + J của Naruto thành chiêu triệu hồi cóc tấn công (dùng bộ 18 frame của Naruto)
+            if (attackPressed && IsNarutoToadSummonClip && _special1CooldownTimer <= 0)
+            {
+                if (TryUseChakra(ToadSummonChakraCost))
+                {
+                    SetState(FighterState.CrouchAttack);
+                    _isToadSummonSJ = true;
+                    _toadPhase = 1;
+                    _toadJumpTraveled = 0;
+                    _toadHitEnemy = false;
+                    _toadEffectSpawned = false;
+                    _frame = 0;
+                    _timer = 0;
+                    return true;
+                }
+                OnNotEnoughChakra?.Invoke();
+                return true;
+            }
             if (ultPressed && _cfg.Special2.HasFrames && _special2CooldownTimer <= 0)
             {
                 if (TryUseChakra(Special2ChakraCost)) { SetState(FighterState.Special2); return true; }
                 OnNotEnoughChakra?.Invoke();
                 return true;
             }
-            if (throwPressed && _cfg.Special1.HasFrames && _special1CooldownTimer <= 0)
+            if (throwPressed && string.IsNullOrEmpty(_cfg.BeastPrefix) && _cfg.Special1.HasFrames && _special1CooldownTimer <= 0)
             {
                 if (TryUseChakra(Special1ChakraCost)) { SetState(FighterState.Special1); return true; }
                 OnNotEnoughChakra?.Invoke();
@@ -1124,6 +1135,190 @@ namespace BleachVsNarutoMini.Entities
                 return true;
             }
             return false;
+        }
+
+        // [Phát thêm] Xử lý chiêu S + J (triệu hồi cóc 18 frame) của Naruto hoặc Ngồi đánh mặc định
+        private void UpdateNarutoToadSummonOrClip(double dt)
+        {
+            if (!_isToadSummonSJ)
+            {
+                UpdateOneShotClip(_cfg.CrouchAttack, dt);
+                return;
+            }
+
+            var clip = _cfg.Special1;
+            int total = clip.Count;
+            double dir = FacingRight ? 1 : -1;
+            double myCenterX = BodyX + BodyW / 2;
+
+            // --- PHA 1: Frame 1 -> 8 (index 0..7) — Triệu hồi cóc + hiệu ứng khói/bụi ---
+            if (_toadPhase == 1)
+            {
+                _spinRotate.Angle = 0;
+                if (!_toadEffectSpawned)
+                {
+                    _toadEffectSpawned = true;
+                    SpawnFootDust(1.35);
+                    OnSpawnEffect?.Invoke(new DustEffect(myCenterX - dir * 18, FeetY, false, 1.0));
+                }
+
+                SetClipImage(clip, Math.Clamp(_frame, 0, Math.Min(7, total - 1)));
+                _timer += dt;
+                while (_timer >= clip.FrameTime)
+                {
+                    _timer -= clip.FrameTime;
+                    _frame++;
+                    if (_frame >= Math.Min(8, total))
+                    {
+                        // Sang Pha 2: Frame 9 -> 11 (index 8..10) — Cóc nhảy theo quỹ đạo ném xiên tới khi chạm đất
+                        _toadPhase = 2;
+                        _frame = Math.Min(8, total - 1);
+                        _timer = 0;
+                        _toadJumpTraveled = 0;
+                        _vy = ToadSummonUpVelocity;
+                        SpawnFootDust(1.2);
+                        return;
+                    }
+                }
+                return;
+            }
+
+            // --- PHA 2: Frame 9 -> 11 (index 8..10) — Cóc bay theo quỹ đạo ném xiên, chúc dần xuống tới khi chạm đất ---
+            if (_toadPhase == 2)
+            {
+                _vy += Gravity * 0.72 * dt;
+                Y += _vy * dt;
+
+                double remainDist = Math.Max(0, ToadSummonMaxJumpDist - _toadJumpTraveled);
+                double stepX = Math.Min(ToadSummonDashSpeed * dt, remainDist);
+                if (stepX > 0)
+                {
+                    X = ClampStageX(X + dir * stepX);
+                    _toadJumpTraveled += stepX;
+                }
+
+                // Linh hoạt lặp frame 9, 10, 11 và xoay góc nghiêng theo quỹ đạo ném xiên
+                int jumpFrameIdx;
+                double pitchDeg;
+                if (_vy < -120)
+                {
+                    jumpFrameIdx = 8; // Frame 9: bật nhảy hơi dốc lên
+                    double upRatio = Math.Clamp(-_vy / Math.Abs(ToadSummonUpVelocity), 0.0, 1.0);
+                    pitchDeg = -8.0 * upRatio;
+                }
+                else if (_vy <= 120)
+                {
+                    jumpFrameIdx = 9; // Frame 10: đạt đỉnh parabol
+                    pitchDeg = 4.0;
+                }
+                else
+                {
+                    jumpFrameIdx = 10; // Frame 11: bắt đầu cắm đầu rơi xuống đất
+                    double fallRatio = Math.Clamp((_vy - 120) / 420.0, 0.0, 1.0);
+                    pitchDeg = 12.0 + fallRatio * 26.0; // Nghiêng dần từ +12° tới +38°
+                }
+
+                _spinRotate.Angle = FacingRight ? pitchDeg : -pitchDeg;
+                _frame = Math.Min(jumpFrameIdx, total - 1);
+                SetClipImage(clip, _frame);
+
+                // Kiểm tra chạm kẻ địch: ngay lập tức hiện frame 12, bật lùi + mất máu nhỏ (cao hơn đánh thường 1 chút, không hất tung)
+                if (!_toadHitEnemy && Opponent != null && !Opponent.IsDead)
+                {
+                    Rect toadHitBox = FacingRight
+                        ? new Rect(BodyX + BodyW * 0.2, BodyTop - 8, BodyW * 0.8 + 26, BodyH + 14)
+                        : new Rect(BodyX - 26, BodyTop - 8, BodyW * 0.8 + 26, BodyH + 14);
+
+                    if (toadHitBox.IntersectsWith(Opponent.Bounds))
+                    {
+                        _toadHitEnemy = true;
+                        _skillHasHit = true;
+                        _spinRotate.Angle = 0;
+
+                        int sjDamage = _cfg.AttackDamage + 7;
+                        Opponent.TakeDamage(
+                            sjDamage,
+                            stunDuration: 0.45,
+                            knockdown: false,
+                            sourceX: myCenterX,
+                            isUltimate: false,
+                            launchUp: false);
+
+                        if (!Opponent.IsDead)
+                            Opponent._knockbackVelocity = dir * (HitKnockbackSpeed * 1.45);
+
+                        _toadPhase = 3;
+                        _frame = Math.Min(11, total - 1);
+                        _timer = 0;
+                        SpawnFootDust(1.25);
+                        return;
+                    }
+                }
+
+                // Chỉ khi cóc rơi chạm hẳn xuống mặt đất mới chuyển sang frame khói 12
+                if (FeetY >= GroundY && _vy > 0)
+                {
+                    Y = GroundY - Height + _cfg.FootPadding;
+                    _vy = 0;
+                    _spinRotate.Angle = 0;
+                    _toadPhase = 3;
+                    _frame = Math.Min(11, total - 1);
+                    _timer = 0;
+                    SpawnFootDust(1.1);
+                }
+                return;
+            }
+
+            // --- PHA 3: Frame 12 (index 11) — Hiện frame khói 12 ---
+            if (_toadPhase == 3)
+            {
+                _spinRotate.Angle = 0;
+                if (FeetY < GroundY)
+                {
+                    _vy += Gravity * dt;
+                    Y += _vy * dt;
+                    if (FeetY >= GroundY)
+                    {
+                        Y = GroundY - Height + _cfg.FootPadding;
+                        _vy = 0;
+                    }
+                }
+
+                _frame = Math.Min(11, total - 1);
+                SetClipImage(clip, _frame);
+
+                _timer += dt;
+                if (_timer >= ToadSummonSmokeDuration)
+                {
+                    _timer = 0;
+                    // Sau frame 12, Naruto xuất hiện lại và chạy tiếp frame 13 -> 18 (index 12..17)
+                    _toadPhase = 4;
+                    _frame = Math.Min(12, total - 1);
+                    SpawnFootDust(0.95);
+                }
+                return;
+            }
+
+            // --- PHA 4: Frame 13 -> 18 (index 12..17) — Naruto xuất hiện lại và chạy frame 13..18 ---
+            _spinRotate.Angle = 0;
+            if (FeetY < GroundY)
+            {
+                _vy += Gravity * dt;
+                Y += _vy * dt;
+                if (FeetY >= GroundY)
+                {
+                    Y = GroundY - Height + _cfg.FootPadding;
+                    _vy = 0;
+                }
+            }
+
+            SetClipImage(clip, _frame);
+            if (Advance(total, clip.FrameTime, false, dt))
+            {
+                _isToadSummonSJ = false;
+                _toadPhase = 0;
+                SetState(IsStandingOnSurface() ? FighterState.Idle : FighterState.Jump);
+            }
         }
 
         public void TryHit(Fighter target)
@@ -1198,16 +1393,15 @@ namespace BleachVsNarutoMini.Entities
                 }
             }
             // Ngồi đánh / Đánh đặc biệt (S + J / Down + 1)
-            else if (State == FighterState.CrouchAttack)
+            else if (State == FighterState.CrouchAttack && !_isToadSummonSJ)
             {
                 bool isSasukeCrouch = _cfg.CrouchAttack.Count >= 8
                     && _cfg.CrouchAttack.Prefix.StartsWith("Sasuke/", StringComparison.OrdinalIgnoreCase);
 
                 if (isSasukeCrouch)
                 {
-                    int finishFrame = _cfg.CrouchAttack.Count - 2; // Frame 7/8 (index 6): nhịp dứt chiêu
+                    int finishFrame = _cfg.CrouchAttack.Count - 2;
 
-                    // Nhịp 1 (frame 3..6): chém trúng và giữ đối thủ đứng choáng tại chỗ chờ đòn dứt chiêu
                     if (!_skillHasHit && _frame >= 2 && _frame < finishFrame)
                     {
                         if (AttackBox.IntersectsWith(target.Bounds))
@@ -1219,7 +1413,6 @@ namespace BleachVsNarutoMini.Entities
                             _lastHitFrame = _frame;
                         }
                     }
-                    // Nhịp 2 (frame 7): dứt chiêu khiến đối thủ bật lùi ra xa vừa phải
                     else if (_frame == finishFrame && _lastHitFrame != _frame)
                     {
                         if (AttackBox.IntersectsWith(target.Bounds))
@@ -1285,11 +1478,11 @@ namespace BleachVsNarutoMini.Entities
             }
         }
 
-        // [Phát thêm] Xử lý đỡ đòn, xê dịch nhẹ khi trúng đòn thường, hất bay lên trời và giữ/đập từ trên không
+        /// [Phát thêm] Xử lý đỡ đòn, xê dịch nhẹ khi trúng đòn thường, hất bay lên trời và giữ/đập từ trên không
         public void TakeDamage(
             int amount, double stunDuration = 0.3, bool knockdown = false,
             double? sourceX = null, bool isUltimate = false, bool launchUp = false, bool lightHit = false,
-            bool airHit = false, bool airSlam = false)
+            bool airHit = false, bool airSlam = false, double? customKnockbackSpeed = null)
         {
             if (IsDead) return;
 
@@ -1330,13 +1523,13 @@ namespace BleachVsNarutoMini.Entities
             if (Hp == 0)
             {
                 _isComboLocked = false;
-                ApplyKnockback(attackerCenterX, myCenterX, UltKnockbackSpeed);
+                ApplyKnockback(attackerCenterX, myCenterX, customKnockbackSpeed ?? UltKnockbackSpeed);
                 SetState(FighterState.Dead);
                 return;
             }
 
-            // Chống ngắt chiêu giữa chừng khi nhân vật đang thi triển Chiêu cuối, Biến thân hoặc đã vào nhịp combo S + I
-            if (State == FighterState.Ultimate || State == FighterState.Transform ||
+            // Chống ngắt chiêu giữa chừng khi nhân vật đang thi triển Chiêu cuối, Biến thân, Cửu Vĩ Chưởng hoặc đã vào nhịp combo S + I
+            if (State == FighterState.Ultimate || State == FighterState.Transform || State == FighterState.BeastBeam ||
                 (State == FighterState.Special2 && (_sp2Phase > 1 || _sasukeSp2Phase > 1))) return;
 
             // [Phát thêm] Frame cuối của nhảy đánh trên không / cú đạp cuối S + I: rớt nhanh xuống đất ở tư thế nằm và bung bụi khi chạm đất
@@ -1362,11 +1555,12 @@ namespace BleachVsNarutoMini.Entities
 
             // Khi trúng Chiêu cuối: đứng choáng hứng trọn chiêu, đến frame cuối mới bị đẩy lùi 2 frame rồi nằm xuống
             bool isUltimateHit = isUltimate && stunDuration > 0.35;
-            double knockSpeed = launchUp ? LaunchKnockbackSpeed
+            double knockSpeed = customKnockbackSpeed
+                              ?? (launchUp ? LaunchKnockbackSpeed
                               : airHit ? AirHitKnockbackSpeed
                               : (isUltimate || knockdown) ? UltKnockbackSpeed
                               : lightHit ? LightHitKnockbackSpeed
-                              : HitKnockbackSpeed;
+                              : HitKnockbackSpeed);
             double delayBeforeKnock = isUltimateHit ? Math.Max(0, stunDuration - 0.12) : 0;
             ApplyKnockback(attackerCenterX, myCenterX, knockSpeed, delayBeforeKnock, triggerKnockdownAfterDelay: isUltimateHit && knockdown);
 
@@ -1387,7 +1581,7 @@ namespace BleachVsNarutoMini.Entities
                     _hasHeldAtApex = true;
                     _airHurtHoldTimer = 0;
                     _airSuspendTimer = AirSuspendDuration;
-                    _vy = 0; // Đứng trên không trong 0.25s chờ nhịp đánh tiếp theo
+                    _vy = 0;
                 }
                 else if (launchUp)
                 {
@@ -1395,7 +1589,7 @@ namespace BleachVsNarutoMini.Entities
                     _hasHeldAtApex = false;
                     _airHurtHoldTimer = 0;
                     _airSuspendTimer = 0;
-                    _vy = LaunchUpVelocity; // Hất tung bay cao lên trời
+                    _vy = LaunchUpVelocity;
                 }
                 else if (keepAirborne)
                 {
@@ -1414,8 +1608,8 @@ namespace BleachVsNarutoMini.Entities
             if (attackerCenterX.HasValue && Math.Abs(attackerCenterX.Value - myCenterX) > 1)
             {
                 bool attackerOnRight = attackerCenterX.Value > myCenterX;
-                FacingRight = attackerOnRight;                 // Tự động xoay mặt về phía đối phương
-                velocity = attackerOnRight ? -speed : speed;   // Bật lùi về phía sau lưng
+                FacingRight = attackerOnRight;
+                velocity = attackerOnRight ? -speed : speed;
             }
             else
             {
@@ -1461,11 +1655,9 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // [Phát thêm] Khi đang dừng lơ lửng tại đỉnh quỹ đạo thì tạm dừng luôn chuyển động ngang
             if (State == FighterState.Hurt && _isAirHurt && _airHurtHoldTimer > 0)
                 return;
 
-            // [Phát thêm] Khi ngã/gục sang frame thứ 3 (_frame >= 2) thì dừng trượt ngang để nhân vật nằm yên trên mặt đất
             if ((State == FighterState.Knockdown || State == FighterState.Dead) && _frame >= 2)
             {
                 _knockbackVelocity = 0;
@@ -1480,7 +1672,6 @@ namespace BleachVsNarutoMini.Entities
 
             X = ClampStageX(X + _knockbackVelocity * dt);
 
-            // Giảm ma sát ở 2 frame đầu của Knockdown và khi đang bay Hurt trên không để tạo vòng cung mượt
             bool lowFriction = (State == FighterState.Knockdown && _frame < 2) || (State == FighterState.Hurt && _isAirHurt && _airSuspendTimer <= 0);
             double friction = lowFriction ? KnockbackFriction * 0.35 : KnockbackFriction;
             double decel = friction * dt;
@@ -1511,8 +1702,8 @@ namespace BleachVsNarutoMini.Entities
         {
             if (clip.Count == 11 && clip.Prefix.StartsWith("Sasuke/", StringComparison.OrdinalIgnoreCase))
             {
-                const int loopStartIdx = 5;            // Frame 6 (sasukechay6.png -> index 5)
-                const double startupFrameTime = 0.024; // Tua nhanh các frame khởi động 1 -> 5 (tổng ~0.12s)
+                const int loopStartIdx = 5;
+                const double startupFrameTime = 0.024;
 
                 _timer += dt;
                 while (true)
@@ -1533,7 +1724,6 @@ namespace BleachVsNarutoMini.Entities
 
         private void UpdateJump(double dt)
         {
-            // [Phát thêm] Giữ đứng trên không nếu vẫn còn thời gian chờ nhịp đánh tiếp theo
             if (_airSuspendTimer > 0)
             {
                 _vy = 0;
@@ -1558,7 +1748,6 @@ namespace BleachVsNarutoMini.Entities
 
         private void UpdateAirAction(AnimClip clip, bool spawnShuriken, double dt)
         {
-            // [Phát thêm] Đứng trên không 0.25s khi đánh trúng mục tiêu bằng nhảy đánh
             if (_airSuspendTimer > 0)
             {
                 _vy = 0;
@@ -1590,7 +1779,6 @@ namespace BleachVsNarutoMini.Entities
 
         private void UpdateDash(double dt)
         {
-            // [Phát thêm] Nếu vừa tốc biến bằng phím O/6 thì đứng tại chỗ chạy hết các frame dịch chuyển
             if (_isTeleportAnim)
             {
                 SetClipImage(_cfg.Dash, _frame);
@@ -1621,7 +1809,6 @@ namespace BleachVsNarutoMini.Entities
 
         private void UpdateBlock(double dt)
         {
-            // [Phát thêm] Cho phép bấm trái/phải để xoay hướng đỡ khi đối thủ tốc biến ra sau lưng
             int dir = (InputManager.IsKeyDown(_right) ? 1 : 0) - (InputManager.IsKeyDown(_left) ? 1 : 0);
             if (dir != 0) FacingRight = dir > 0;
 
@@ -1633,8 +1820,7 @@ namespace BleachVsNarutoMini.Entities
                 SetState(FighterState.Idle);
         }
 
-        // [Phát thêm] Chia chuỗi frame đánh thường thành 4 đợt:
-        // Đợt 1 (f1..5) -> Đợt 2 (f6..9) -> Đợt 3 (f10..13) -> Đợt 4 (f14..cuối: hất tung lên trời)
+        // [Phát thêm] Chia chuỗi frame đánh thường thành 4 đợt
         private void GetAttackStageRange(int stage, out int startFrame, out int endFrameExclusive, out int hitFrame)
         {
             int total = _cfg.Attack.Count;
@@ -1671,7 +1857,6 @@ namespace BleachVsNarutoMini.Entities
 
         private void UpdateAttack(double dt)
         {
-            // [Phát thêm] Nhúc nhích tiến lên phía trước một chút ở mỗi tư thế (frame) đánh
             if (_frame != _lastAttackSteppedFrame)
             {
                 _lastAttackSteppedFrame = _frame;
@@ -1690,7 +1875,6 @@ namespace BleachVsNarutoMini.Entities
 
                 if (_frame >= endFrameExclusive)
                 {
-                    // Nếu đã bấm J nối tiếp trong lúc đang ra đòn -> chuyển sang đúng đợt đánh kế tiếp
                     if (_queuedNextAttackStage && _attackComboStage < 3)
                     {
                         _attackComboStage++;
@@ -1703,7 +1887,6 @@ namespace BleachVsNarutoMini.Entities
                         return;
                     }
 
-                    // Kết thúc đợt hiện tại: xong đợt 4 thì reset chuỗi & áp dụng cooldown; chưa hết thì mở cửa sổ giữ chuỗi
                     if (_attackComboStage >= 3)
                     {
                         _attackComboStage = 0;
@@ -1756,9 +1939,7 @@ namespace BleachVsNarutoMini.Entities
                 SetState(FighterState.Idle);
         }
 
-        // [Phát thêm] Điều hướng chiêu kết hợp S + I (Special2):
-        // - Sasuke (23 frames): UpdateSasukeSpecial2 (hất tung -> tốc biến frame 6 lên không -> 3 nhịp đánh ngắt 0.1s -> rơi 1 nửa tốc biến frame 6 sau lưng -> đập xuống đất + đợi 0.2s rơi)
-        // - Naruto (15 frames): chuỗi liên hoàn nhảy đuổi & xoay frame 11
+        // [Phát thêm] Điều hướng chiêu kết hợp S + I (Special2)
         private void UpdateSpecial2(double dt)
         {
             var clip = _cfg.Special2;
@@ -1779,7 +1960,6 @@ namespace BleachVsNarutoMini.Entities
             double dir = FacingRight ? 1 : -1;
             double myCenterX = BodyX + BodyW / 2;
 
-            // --- PHASE 1: Frame 1 -> 5 (index 0..4) — Lao tới đánh liên hoàn & khóa mục tiêu ---
             if (_sp2Phase == 1)
             {
                 if (_frame != _lastAttackSteppedFrame)
@@ -1841,7 +2021,6 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // --- PHASE 2: Frame 6 -> 10 (index 5..9) — Đá bay đối thủ lên trời bằng LaunchUpVelocity ---
             if (_sp2Phase == 2)
             {
                 if (Opponent != null && !Opponent.IsDead)
@@ -1889,7 +2068,6 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // --- PHASE 3: Naruto dùng frame nhảy đuổi theo lên không (nhảy sau nhưng nhanh hơn) ---
             if (_sp2Phase == 3)
             {
                 if (Opponent == null || Opponent.IsDead)
@@ -1933,7 +2111,6 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // --- PHASE 4: Bay thêm một đoạn ngắn & lặp lại frame 11 nhiều lần tạo hiệu ứng xoay ---
             if (_sp2Phase == 4)
             {
                 if (Opponent == null || Opponent.IsDead)
@@ -1983,7 +2160,6 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // --- PHASE 5: Frame 12 -> 15 (index 11..14) — Đạp đối thủ xuống đất, đứng trên không rồi rơi ---
             _spinRotate.Angle = 0;
 
             if (_sp2HoveringAfterClip)
@@ -2038,14 +2214,13 @@ namespace BleachVsNarutoMini.Entities
             }
         }
 
-        // [Phát thêm] Chiêu liên hoàn S + I của Sasuke (Special2 - 23 frames: sasukedacbiet1 -> sasukedacbiet23):
+        // [Phát thêm] Chiêu liên hoàn S + I của Sasuke (Special2 - 23 frames)
         private void UpdateSasukeSpecial2(double dt)
         {
             var clip = _cfg.Special2;
             double dir = FacingRight ? 1 : -1;
             double myCenterX = BodyX + BodyW / 2;
 
-            // --- PHASE 1: Frame 1 -> 5 (index 0..4) — Đá hất bay đối thủ lên trời cao hơn ---
             if (_sasukeSp2Phase == 1)
             {
                 if (_frame != _lastAttackSteppedFrame && _frame < 4)
@@ -2102,7 +2277,6 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // --- PHASE 2: Tốc biến bằng Frame 6 (index 5) từ vị trí cũ lên trên không cao hơn đối thủ một chút ---
             if (_sasukeSp2Phase == 2)
             {
                 if (Opponent == null || Opponent.IsDead)
@@ -2172,7 +2346,6 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // --- PHASE 3, 4, 5: Chuỗi 3 đòn trên không (f7-11 | f12-15 | f16-18), ngắt 0.1s mỗi lần mất máu ---
             if (_sasukeSp2Phase >= 3 && _sasukeSp2Phase <= 5)
             {
                 if (Opponent == null || Opponent.IsDead)
@@ -2266,7 +2439,6 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // --- PHASE 6: Đối thủ rơi xuống 1 nửa -> Sasuke dùng Frame 6 tốc biến ra sau lưng đối thủ ---
             if (_sasukeSp2Phase == 6)
             {
                 if (Opponent == null || Opponent.IsDead)
@@ -2341,7 +2513,6 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            // --- PHASE 7: Frame 19 -> 23 (index 18..22) — Đập đối thủ rơi nhanh xuống đất (khói bụi), Sasuke đợi 0.2s sau mới rơi ---
             if (_sasukeSp2HoverAfterClip)
             {
                 if (_sasukeSp2Timer > 0)
@@ -2409,7 +2580,6 @@ namespace BleachVsNarutoMini.Entities
 
         private void UpdateUltimate(double dt)
         {
-            // [Phát thêm] Chiêu cuối Rasengan của Naruto: đứng tụ lực tới frame 38 (index 37) mới tốc biến tới trước & tung chiêu
             if (IsNarutoRasengan)
             {
                 if (_frame >= NarutoRasenganTeleportFrame && !_ultHasTeleported)
@@ -2453,7 +2623,6 @@ namespace BleachVsNarutoMini.Entities
             SetClipImage(_cfg.Hurt, _frame);
             Advance(_cfg.Hurt.Count, _cfg.Hurt.FrameTime, _isAirHurt, dt);
 
-            // [Phát thêm] Xử lý trên không: đứng lơ lửng 0.25s khi trúng nhảy đánh, hoặc dừng tại đỉnh quỹ đạo khi bị hất lên trời
             if (_isAirHurt)
             {
                 if (_airSuspendTimer > 0)
@@ -2628,8 +2797,15 @@ namespace BleachVsNarutoMini.Entities
             if (s != FighterState.Knockdown)
                 _slamDustOnLand = false;
 
-            if (s != FighterState.Jump && s != FighterState.JumpAttack && s != FighterState.Hurt && s != FighterState.Special2)
+            if (s != FighterState.Jump && s != FighterState.JumpAttack && s != FighterState.Hurt && s != FighterState.Special2
+                && !(_isToadSummonSJ && _toadPhase == 2))
                 _airSuspendTimer = 0;
+
+            _isToadSummonSJ = false;
+            _toadPhase = 0;
+            _toadJumpTraveled = 0;
+            _toadHitEnemy = false;
+            _toadEffectSpawned = false;
 
             _spinRotate.Angle = 0;
             bool isSasukeSp2 = s == FighterState.Special2 && _cfg.Special2.Count >= 23;
@@ -2682,7 +2858,6 @@ namespace BleachVsNarutoMini.Entities
             }
             else if (s != FighterState.Idle && s != FighterState.Run)
             {
-                // Bị đánh trúng, đỡ đòn, nhảy, lướt hoặc dùng chiêu khác sẽ ngắt chuỗi combo về đợt 1
                 _attackComboStage = 0;
                 _attackComboResetTimer = 0;
             }
@@ -2717,6 +2892,37 @@ namespace BleachVsNarutoMini.Entities
             if (f == _currentFile) return;
             _currentFile = f;
             Sprite.Source = ImageCache.Get(f);
+        }
+
+        // [Phát thêm] Hỗ trợ chiêu S + U (Cửu Vĩ Chưởng) của Naruto
+        internal Key BlockKey => _block;
+        internal Key ThrowKey => _throw;
+        internal Key ThrowAltKey => _throwAlt;
+        internal void SetFacing(bool facingRight) => FacingRight = facingRight;
+        internal bool ConsumeChakra(double cost) => TryUseChakra(cost);
+        internal void NotifyLowChakra() => OnNotEnoughChakra?.Invoke();
+        internal void EnterBeastBeamState() => SetState(FighterState.BeastBeam);
+        internal void ExitBeastBeamState()
+        {
+            if (State == FighterState.BeastBeam)
+                SetState(FighterState.Idle);
+        }
+
+        public void KnockdownAndQuickGetUp(double sourceX, double lieDuration = 0.35, double knockbackSpeed = 50)
+        {
+            if (IsDead) return;
+            double myCenterX = BodyX + BodyW / 2;
+            ApplyKnockback(sourceX, myCenterX, knockbackSpeed);
+            if (_cfg.Knockdown.HasFrames)
+            {
+                SetState(FighterState.Knockdown);
+                _hurtDuration = lieDuration;
+            }
+            else
+            {
+                SetState(FighterState.Hurt);
+                _hurtDuration = lieDuration;
+            }
         }
 
         private void Draw()
