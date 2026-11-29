@@ -182,6 +182,22 @@ namespace BleachVsNarutoMini.Entities
         private double _currentOffsetY;            // [Phát thêm] Độ bù chiều cao riêng của frame đang hiển thị
 
         public Image Sprite { get; }
+        public Border NameTag { get; }
+        private readonly TextBlock _nameTagText;
+        private string _displayName = "";
+
+        public string DisplayName
+        {
+            get => _displayName;
+            set
+            {
+                _displayName = value ?? "";
+                _nameTagText.Text = _displayName;
+                NameTag.Visibility = string.IsNullOrWhiteSpace(_displayName)
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+            }
+        }
         public FighterState State { get; private set; } = FighterState.Idle;
         public bool FacingRight { get; private set; }
         public int Hp { get; private set; } = 300;
@@ -247,6 +263,27 @@ namespace BleachVsNarutoMini.Entities
             };
             RenderOptions.SetBitmapScalingMode(Sprite, BitmapScalingMode.NearestNeighbor);
             Panel.SetZIndex(Sprite, 1);
+            _nameTagText = new TextBlock
+            {
+                Foreground = Brushes.White,
+                FontFamily = new FontFamily("Bahnschrift, Segoe UI"),
+                FontSize = 12,
+                FontWeight = FontWeights.Bold,
+                TextAlignment = TextAlignment.Center
+            };
+
+            NameTag = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(0xA8, 0x10, 0x0E, 0x12)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0xC8, 0x9B, 0x62)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(6, 1, 6, 1),
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed,
+                Child = _nameTagText
+            };
+            Panel.SetZIndex(NameTag, 6);
             SetClipImage(_cfg.Idle, 0);
             Draw();
         }
@@ -273,6 +310,9 @@ namespace BleachVsNarutoMini.Entities
 
             X = spawnX;
             FacingRight = playerIndex == 1;
+            NameTag.BorderBrush = playerIndex == 1
+            ? new SolidColorBrush(Color.FromRgb(0x64, 0xB5, 0xF6))
+            : new SolidColorBrush(Color.FromRgb(0xEF, 0x53, 0x50));
             Draw();
         }
 
@@ -2684,6 +2724,16 @@ namespace BleachVsNarutoMini.Entities
             Canvas.SetLeft(Sprite, X);
             Canvas.SetTop(Sprite, Y + _currentOffsetY);
             _flip.ScaleX = FacingRight ? 1 : -1;
+
+            if (NameTag != null && NameTag.Visibility == Visibility.Visible)
+            {
+                double tagWidth = NameTag.ActualWidth > 0 ? NameTag.ActualWidth : (_displayName.Length * 7.5 + 14);
+                double tagHeight = NameTag.ActualHeight > 0 ? NameTag.ActualHeight : 20;
+                double centerX = BodyX + BodyW / 2.0;
+
+                Canvas.SetLeft(NameTag, centerX - tagWidth / 2.0);
+                Canvas.SetTop(NameTag, BodyTop + _currentOffsetY - tagHeight - 6);
+            }
         }
     }
 }

@@ -408,11 +408,13 @@ namespace BleachVsNarutoMini.UI
             return id;
         }
 
-        public event Action<string, string>? NextClicked;
+        public event Action<string, string, string, string>? NextClicked;
         public event Action? BackClicked;
 
         private string _p1Id;
         private string _p2Id;
+        private readonly TextBox _p1NameBox;
+        private readonly TextBox _p2NameBox;
 
         private readonly Dictionary<string, (Border Frame, Border P1Badge, Border P2Badge)> _gridCells = new();
 
@@ -436,7 +438,7 @@ namespace BleachVsNarutoMini.UI
         private readonly TextBlock _p2Ult;
         private readonly TextBlock _p2Desc;
 
-        public CharacterSelectView(string lastP1 = "Naruto", string lastP2 = "Sasuke")
+        public CharacterSelectView(string lastP1 = "Naruto", string lastP2 = "Sasuke", string lastP1Name = "PLAYER 1", string lastP2Name = "PLAYER 2")
         {
             _p1Id = lastP1;
             _p2Id = lastP2;
@@ -473,9 +475,11 @@ namespace BleachVsNarutoMini.UI
                 Color.FromRgb(0x18, 0x25, 0x33),
                 Color.FromRgb(0x5C, 0x8A, 0xB8),
                 facingRight: true,
+                out _p1NameBox,
                 out _p1Pose, out _p1Name, out _p1Type,
                 out _p1Atk, out _p1Spd, out _p1Def,
                 out _p1Spec, out _p1Ult, out _p1Desc);
+            _p1NameBox.Text = lastP1Name;
             Grid.SetColumn(p1Panel, 0);
             bodyGrid.Children.Add(p1Panel);
 
@@ -553,9 +557,11 @@ namespace BleachVsNarutoMini.UI
                 Color.FromRgb(0x33, 0x16, 0x14),
                 Color.FromRgb(0xB8, 0x5C, 0x56),
                 facingRight: false,
+                out _p2NameBox,
                 out _p2Pose, out _p2Name, out _p2Type,
                 out _p2Atk, out _p2Spd, out _p2Def,
                 out _p2Spec, out _p2Ult, out _p2Desc);
+            _p2NameBox.Text = lastP2Name;
             Grid.SetColumn(p2Panel, 2);
             bodyGrid.Children.Add(p2Panel);
 
@@ -571,8 +577,7 @@ namespace BleachVsNarutoMini.UI
             btnBack.Height = 40;
             bottomBar.Children.Add(btnBack);
 
-            var btnNext = UiKit.MakeButton("CHỌN ĐẤU TRƯỜNG [ENTER]  ►", (_, _) => NextClicked?.Invoke(_p1Id, _p2Id), new Thickness(0), isPrimary: true);
-            btnNext.HorizontalAlignment = HorizontalAlignment.Center;
+            var btnNext = UiKit.MakeButton("CHỌN ĐẤU TRƯỜNG [ENTER]  ►", (_, _) => ConfirmAndNext(), new Thickness(0), isPrimary: true);
             btnNext.Width = 270;
             btnNext.Height = 42;
             bottomBar.Children.Add(btnNext);
@@ -611,8 +616,25 @@ namespace BleachVsNarutoMini.UI
             Content = root;
         }
 
+        private void ConfirmAndNext()
+        {
+            string p1Name = string.IsNullOrWhiteSpace(_p1NameBox.Text) ? "PLAYER 1" : _p1NameBox.Text.Trim();
+            string p2Name = string.IsNullOrWhiteSpace(_p2NameBox.Text) ? "PLAYER 2" : _p2NameBox.Text.Trim();
+            NextClicked?.Invoke(_p1Id, _p2Id, p1Name, p2Name);
+        }
+
         private void OnKeyNavigate(object sender, KeyEventArgs e)
         {
+            if (Keyboard.FocusedElement is TextBox)
+            {
+                if (e.Key == Key.Enter || e.Key == Key.Escape)
+                {
+                    Keyboard.Focus(this);
+                    e.Handled = true;
+                }
+                return;
+            }
+
             if (e.Key == Key.A || e.Key == Key.D)
             {
                 _p1Id = _p1Id == "Naruto" ? "Sasuke" : "Naruto";
@@ -627,7 +649,7 @@ namespace BleachVsNarutoMini.UI
             }
             else if (e.Key == Key.Enter)
             {
-                NextClicked?.Invoke(_p1Id, _p2Id);
+                ConfirmAndNext();
                 e.Handled = true;
             }
             else if (e.Key == Key.Escape)
@@ -770,6 +792,7 @@ namespace BleachVsNarutoMini.UI
 
         private static Border BuildCharacterDossier(
             string playerTag, Color topColor, Color bottomColor, Color borderColor, bool facingRight,
+            out TextBox nameInputBox,
             out Image poseImg, out TextBlock nameText, out TextBlock typeText,
             out TextBlock atkText, out TextBlock spdText, out TextBlock defText,
             out TextBlock specText, out TextBlock ultText, out TextBlock descText)
@@ -777,25 +800,44 @@ namespace BleachVsNarutoMini.UI
             var wrapper = new Grid();
             MenuKit.AddCornerRivets(wrapper);
 
-            var stack = new StackPanel { Margin = new Thickness(14, 12, 14, 12) };
+            var stack = new StackPanel { Margin = new Thickness(14, 10, 14, 10) };
 
             // Nhãn PLAYER 1 / PLAYER 2 ở góc
             var headerTag = new TextBlock
             {
                 Text = playerTag,
                 FontFamily = UiKit.DisplayFont,
-                FontSize = 18,
+                FontSize = 17,
                 Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xDF, 0xD1)),
                 HorizontalAlignment = facingRight ? HorizontalAlignment.Left : HorizontalAlignment.Right,
                 RenderTransform = new SkewTransform(-8, 0)
             };
             stack.Children.Add(headerTag);
 
+            // Ô nhập tên hiển thị trên đầu nhân vật
+            nameInputBox = new TextBox
+            {
+                MaxLength = 16,
+                FontFamily = UiKit.BodyFont,
+                FontSize = 13,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White,
+                CaretBrush = Brushes.White,
+                Background = new SolidColorBrush(Color.FromArgb(0xB0, 0x0E, 0x0C, 0x0E)),
+                BorderBrush = new SolidColorBrush(borderColor),
+                BorderThickness = new Thickness(1.5),
+                Padding = new Thickness(6, 2, 6, 2),
+                Margin = new Thickness(0, 4, 0, 2),
+                ToolTip = "Nhập tên nhân vật (tối đa 16 ký tự)"
+            };
+            InputMethod.SetIsInputMethodEnabled(nameInputBox, true);
+            stack.Children.Add(nameInputBox);
+
             // Hình nhân vật đứng giữa phần trên thẻ
             poseImg = new Image
             {
-                Width = 128,
-                Height = 128,
+                Width = 108,
+                Height = 108,
                 Stretch = Stretch.Uniform,
                 Margin = new Thickness(0, 2, 0, 6),
                 HorizontalAlignment = HorizontalAlignment.Center,

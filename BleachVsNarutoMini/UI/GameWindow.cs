@@ -23,6 +23,8 @@ namespace BleachVsNarutoMini.UI
         public string SelectedP1 { get; private set; }
         public string SelectedP2 { get; private set; }
         public string SelectedMap { get; private set; }
+        public string P1CustomName { get; private set; } = "PLAYER 1";
+        public string P2CustomName { get; private set; } = "PLAYER 2";
 
         // [MỚI] Thời gian một trận (giây)
         public int MatchSeconds { get; set; }
@@ -217,12 +219,14 @@ namespace BleachVsNarutoMini.UI
 
         public void ShowCharacterSelect()
         {
-            var charView = new CharacterSelectView(SelectedP1, SelectedP2);
+            var charView = new CharacterSelectView(SelectedP1, SelectedP2, P1CustomName, P2CustomName);
             charView.BackClicked += ShowMenu;
-            charView.NextClicked += (p1, p2) =>
+            charView.NextClicked += (p1, p2, p1Name, p2Name) =>
             {
                 SelectedP1 = p1;
                 SelectedP2 = p2;
+                P1CustomName = p1Name;
+                P2CustomName = p2Name;
                 ShowMapSelect();
             };
             _screenHost.Content = charView;
@@ -256,7 +260,8 @@ namespace BleachVsNarutoMini.UI
             p2Health = _maxHealth;
 
             Hud.Visibility = Visibility.Visible;
-            Hud.SetNames(PlayerName(1, SelectedP1), PlayerName(2, SelectedP2));   // [SỬA] hiện tên nhân vật
+            Hud.SetNames($"{P1CustomName} ({CharacterSelectView.DisplayName(SelectedP1)})",
+                         $"{P2CustomName} ({CharacterSelectView.DisplayName(SelectedP2)})");   // [SỬA] hiện tên nhân vật
             UpdateHud(p1Health, p2Health, _maxHealth);
             UpdateChakra(200, 200, 200);                                          // [MỚI] [Phát thêm] Đồng bộ mức Chakra khởi điểm 200
             UpdateGuard(45, 45, 45); // [Phát thêm] Khởi tạo thanh chống đỡ đầy 45/45
@@ -278,13 +283,17 @@ namespace BleachVsNarutoMini.UI
             // [MỚI] Nhân vật nào cũng được: P1 đứng trái + dùng phím P1, P2 đứng phải + dùng phím P2
             player1.AssignPlayer(1, P1StartX);
             player2.AssignPlayer(2, P2StartX);
-            player1.Opponent = player2; // [Phát thêm] Gắn đối thủ để P1 tốc biến ra sau lưng P2
-            player2.Opponent = player1; // [Phát thêm] Gắn đối thủ để P2 tốc biến ra sau lưng P1
-            player1.OnNotEnoughChakra += () => Hud.WarnLowChakra(1); // [Phát thêm] Báo đỏ + rung thanh Chakra P1
-            player2.OnNotEnoughChakra += () => Hud.WarnLowChakra(2); // [Phát thêm] Báo đỏ + rung thanh Chakra P2
+            player1.DisplayName = P1CustomName; // <--- THÊM: Gán tên cho P1
+            player2.DisplayName = P2CustomName; // <--- THÊM: Gán tên cho P2
+            player1.Opponent = player2;
+            player2.Opponent = player1;
+            player1.OnNotEnoughChakra += () => Hud.WarnLowChakra(1);
+            player2.OnNotEnoughChakra += () => Hud.WarnLowChakra(2);
             GameCanvas.Children.Add(player1.Sprite);
+            GameCanvas.Children.Add(player1.NameTag); // <--- THÊM: Vẽ bảng tên P1 lên võ đài
             GameCanvas.Children.Add(player2.Sprite);
-            StartLoop(); // Bắt đầu cho phép di chuyển
+            GameCanvas.Children.Add(player2.NameTag); // <--- THÊM: Vẽ bảng tên P2 lên võ đài
+            StartLoop();
             if (DemoMode) StartDemo();
         }
 
