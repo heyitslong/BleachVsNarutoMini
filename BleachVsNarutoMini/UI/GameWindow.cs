@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,6 +18,12 @@ namespace BleachVsNarutoMini.UI
     {
         public Canvas MapLayer { get; private set; }
         public Canvas GameCanvas { get; private set; }
+        private Grid _cameraLayer;
+        private readonly ScaleTransform _camScale = new(1, 1);
+        private readonly TranslateTransform _camTranslate = new(0, 0);
+        private double _currentCamZoom = 1.0;
+        private double _currentCamX = 0.0;
+        private double _currentCamY = 0.0;
         public HudView Hud { get; private set; }
         public MapData CurrentMap { get; private set; }
 
@@ -23,6 +31,8 @@ namespace BleachVsNarutoMini.UI
         public string SelectedP1 { get; private set; }
         public string SelectedP2 { get; private set; }
         public string SelectedMap { get; private set; }
+        public string P1CustomName { get; private set; } = "PLAYER 1";
+        public string P2CustomName { get; private set; } = "PLAYER 2";
 
         // [MỚI] Thời gian một trận (giây)
         public int MatchSeconds { get; set; }
@@ -81,11 +91,24 @@ namespace BleachVsNarutoMini.UI
 
             MapLayer = new Canvas();
             GameCanvas = new Canvas { Background = Brushes.Transparent, ClipToBounds = true };
+
+            var camTransforms = new TransformGroup();
+            camTransforms.Children.Add(_camScale);
+            camTransforms.Children.Add(_camTranslate);
+
+            _cameraLayer = new Grid
+            {
+                Width = MapLibrary.Width,
+                Height = MapLibrary.Height,
+                RenderTransform = camTransforms
+            };
+            _cameraLayer.Children.Add(MapLayer);
+            _cameraLayer.Children.Add(GameCanvas);
+
             Hud = new HudView { Visibility = Visibility.Collapsed };
             _screenHost = new ContentControl();
 
-            root.Children.Add(MapLayer);
-            root.Children.Add(GameCanvas);
+            root.Children.Add(_cameraLayer);
             root.Children.Add(Hud);
             root.Children.Add(_screenHost);
 
@@ -118,6 +141,66 @@ namespace BleachVsNarutoMini.UI
             CompositionTarget.Rendering -= OnRendering;
             _running = false;
         }
+        private void ResetCamera()
+        {
+            _currentCamZoom = 1.0;
+            _currentCamX = 0.0;
+            _currentCamY = 0.0;
+            _camScale.ScaleX = 1.0;
+            _camScale.ScaleY = 1.0;
+            _camTranslate.X = 0.0;
+            _camTranslate.Y = 0.0;
+        }
+
+        private void UpdateCamera(double dt)
+        {
+            if (player1 == null || player2 == null) return;
+
+            const double stageW = MapLibrary.Width;   // 1024
+            const double stageH = MapLibrary.Height;  // 640
+            const double minZoom = 1.0;               // Xa hết cỡ: hiện toàn bộ sân đấu
+            const double maxZoom = 1.32;              // Đứng sát nhau: phóng to 1.32 lần
+
+            // 1. Lấy tâm của 2 nhân vật
+            double p1CenterX = player1.X + player1.Width / 2.0;
+            double p2CenterX = player2.X + player2.Width / 2.0;
+            double p1CenterY = player1.Y + player1.Height / 2.0;
+            double p2CenterY = player2.Y + player2.Height / 2.0;
+
+            double distanceX = Math.Abs(p1CenterX - p2CenterX);
+            double distanceY = Math.Abs(p1CenterY - p2CenterY);
+
+            // 2. Tính mức Zoom mục tiêu dựa trên khoảng cách 2 người
+            // Khoảng cách <= 180px -> phóng to tối đa (1.32x); >= 680px -> thu nhỏ hết cỡ (1.0x)
+            double effectiveDist = Math.Max(distanceX, distanceY * 1.4);
+            double t = Math.Clamp((effectiveDist - 180.0) / (680.0 - 180.0), 0.0, 1.0);
+            double targetZoom = maxZoom - t * (maxZoom - minZoom);
+
+            // 3. Tính điểm tâm camera cần nhìn vào (giữa 2 nhân vật, hơi ưu tiên tầm chân/mặt đất)
+            double midX = (p1CenterX + p2CenterX) / 2.0;
+            double midY = Math.Min(500.0, (p1CenterY + p2CenterY) / 2.0 + 35.0);
+
+            // Đưa điểm midX, midY về giữa màn hình sau khi nhân tỷ lệ Zoom
+            double targetX = (stageW / 2.0) - midX * targetZoom;
+            double targetY = (stageH / 2.0) - midY * targetZoom;
+
+            // 4. Khóa rìa camera không bao giờ lòi viền đen ngoài bản đồ
+            double minX = stageW - stageW * targetZoom; // <= 0
+            double minY = stageH - stageH * targetZoom; // <= 0
+            targetX = Math.Clamp(targetX, minX, 0.0);
+            targetY = Math.Clamp(targetY, minY, 0.0);
+
+            // 5. Nội suy mượt (Lerp) để camera lia êm khi 2 nhân vật tốc biến hoặc hất tung
+            double smooth = 1.0 - Math.Exp(-8.0 * dt);
+            _currentCamZoom += (targetZoom - _currentCamZoom) * smooth;
+            _currentCamX += (targetX - _currentCamX) * smooth;
+            _currentCamY += (targetY - _currentCamY) * smooth;
+
+            _camScale.ScaleX = _currentCamZoom;
+            _camScale.ScaleY = _currentCamZoom;
+            _camTranslate.X = _currentCamX;
+            _camTranslate.Y = _currentCamY;
+        }
 
         private void OnRendering(object? sender, EventArgs e)
         {
@@ -135,6 +218,7 @@ namespace BleachVsNarutoMini.UI
             player2.UpdateLogic(dt);
             player1.TryHit(player2);
             player2.TryHit(player1);
+            UpdateCamera(dt);
             for (int i = _projectiles.Count - 1; i >= 0; i--)
             {
                 var proj = _projectiles[i];
@@ -205,6 +289,7 @@ namespace BleachVsNarutoMini.UI
         {
             StopDemo();
             StopLoop();
+            ResetCamera();
             Hud.Visibility = Visibility.Collapsed;
             GameCanvas.Children.Clear();
             _projectiles.Clear();
@@ -217,12 +302,14 @@ namespace BleachVsNarutoMini.UI
 
         public void ShowCharacterSelect()
         {
-            var charView = new CharacterSelectView(SelectedP1, SelectedP2);
+            var charView = new CharacterSelectView(SelectedP1, SelectedP2, P1CustomName, P2CustomName);
             charView.BackClicked += ShowMenu;
-            charView.NextClicked += (p1, p2) =>
+            charView.NextClicked += (p1, p2, p1Name, p2Name) =>
             {
                 SelectedP1 = p1;
                 SelectedP2 = p2;
+                P1CustomName = p1Name;
+                P2CustomName = p2Name;
                 ShowMapSelect();
             };
             _screenHost.Content = charView;
@@ -244,6 +331,7 @@ namespace BleachVsNarutoMini.UI
         public void StartGame()
         {
             StopDemo();
+            ResetCamera();
             _screenHost.Content = null;
             GameCanvas.Children.Clear();
             _projectiles.Clear();
@@ -256,7 +344,8 @@ namespace BleachVsNarutoMini.UI
             p2Health = _maxHealth;
 
             Hud.Visibility = Visibility.Visible;
-            Hud.SetNames(PlayerName(1, SelectedP1), PlayerName(2, SelectedP2));   // [SỬA] hiện tên nhân vật
+            Hud.SetNames($"{P1CustomName} ({CharacterSelectView.DisplayName(SelectedP1)})",
+                         $"{P2CustomName} ({CharacterSelectView.DisplayName(SelectedP2)})");   // [SỬA] hiện tên nhân vật
             UpdateHud(p1Health, p2Health, _maxHealth);
             UpdateChakra(200, 200, 200);                                          // [MỚI] [Phát thêm] Đồng bộ mức Chakra khởi điểm 200
             UpdateGuard(45, 45, 45); // [Phát thêm] Khởi tạo thanh chống đỡ đầy 45/45
@@ -278,13 +367,17 @@ namespace BleachVsNarutoMini.UI
             // [MỚI] Nhân vật nào cũng được: P1 đứng trái + dùng phím P1, P2 đứng phải + dùng phím P2
             player1.AssignPlayer(1, P1StartX);
             player2.AssignPlayer(2, P2StartX);
-            player1.Opponent = player2; // [Phát thêm] Gắn đối thủ để P1 tốc biến ra sau lưng P2
-            player2.Opponent = player1; // [Phát thêm] Gắn đối thủ để P2 tốc biến ra sau lưng P1
-            player1.OnNotEnoughChakra += () => Hud.WarnLowChakra(1); // [Phát thêm] Báo đỏ + rung thanh Chakra P1
-            player2.OnNotEnoughChakra += () => Hud.WarnLowChakra(2); // [Phát thêm] Báo đỏ + rung thanh Chakra P2
+            player1.DisplayName = P1CustomName; // <--- THÊM: Gán tên cho P1
+            player2.DisplayName = P2CustomName; // <--- THÊM: Gán tên cho P2
+            player1.Opponent = player2;
+            player2.Opponent = player1;
+            player1.OnNotEnoughChakra += () => Hud.WarnLowChakra(1);
+            player2.OnNotEnoughChakra += () => Hud.WarnLowChakra(2);
             GameCanvas.Children.Add(player1.Sprite);
+            GameCanvas.Children.Add(player1.NameTag); // <--- THÊM: Vẽ bảng tên P1 lên võ đài
             GameCanvas.Children.Add(player2.Sprite);
-            StartLoop(); // Bắt đầu cho phép di chuyển
+            GameCanvas.Children.Add(player2.NameTag); // <--- THÊM: Vẽ bảng tên P2 lên võ đài
+            StartLoop();
             if (DemoMode) StartDemo();
         }
 
@@ -394,15 +487,67 @@ namespace BleachVsNarutoMini.UI
                 _demoTimer = null;
             }
         }
+        [DllImport("imm32.dll")]
+        private static extern IntPtr ImmAssociateContext(IntPtr hWnd, IntPtr hIMC);
 
-        // BẮT SỰ KIỆN BÀN PHÍM TỪ BÊN NGOÀI 
+        private const int WM_CHAR = 0x0102;
+        private const int WM_DEADCHAR = 0x0103;
+        private const int WM_SYSCHAR = 0x0106;
+        private const int WM_KEYDOWN = 0x0100;
+        private const int WM_KEYUP = 0x0101;
+        private const int WM_SYSKEYDOWN = 0x0104;
+        private const int WM_SYSKEYUP = 0x0105;
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                // Ngắt hoàn toàn ngữ cảnh bộ gõ (IME/Unikey) gắn vào cửa sổ game
+                ImmAssociateContext(hwnd, IntPtr.Zero);
+            }
+            ComponentDispatcher.ThreadPreprocessMessage += OnThreadPreprocessMessage;
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            ComponentDispatcher.ThreadPreprocessMessage -= OnThreadPreprocessMessage;
+            base.OnClosed(e);
+        }
+        private void OnThreadPreprocessMessage(ref MSG msg, ref bool handled)
+        {
+            if (!IsActive || Keyboard.FocusedElement is TextBox)
+                return;
+
+            int message = msg.message;
+
+            // 1. Nuốt sạch ký tự Unicode do Unikey/EVKey tự động bơm vào (ă, â, ê, ô, ơ, ư, đ...)
+            if (message == WM_CHAR || message == WM_DEADCHAR || message == WM_SYSCHAR)
+            {
+                handled = true;
+                return;
+            }
+
+            // 2. Chặn phím Backspace ảo do Unikey gửi để xóa chữ khi gõ Telex (s + w -> ư)
+            if (message == WM_KEYDOWN || message == WM_KEYUP || message == WM_SYSKEYDOWN || message == WM_SYSKEYUP)
+            {
+                int vk = msg.wParam.ToInt32();
+                int scanCode = (int)((msg.lParam.ToInt64() >> 16) & 0xFF);
+                if (vk == 0x08 && scanCode == 0)
+                {
+                    handled = true;
+                }
+            }
+        }
+
         private static Key Normalize(KeyEventArgs e)
         {
             var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
 
-            // Đổi phím số Numpad thành phím số hàng trên, để cả hai đều dùng được
             if (key >= Key.NumPad0 && key <= Key.NumPad9)
                 key = key - Key.NumPad0 + Key.D0;
+
             return key;
         }
 
