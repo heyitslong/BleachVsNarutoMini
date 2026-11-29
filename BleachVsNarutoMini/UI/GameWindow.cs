@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -287,6 +289,7 @@ namespace BleachVsNarutoMini.UI
         {
             StopDemo();
             StopLoop();
+            ResetCamera();
             Hud.Visibility = Visibility.Collapsed;
             GameCanvas.Children.Clear();
             _projectiles.Clear();
@@ -328,6 +331,7 @@ namespace BleachVsNarutoMini.UI
         public void StartGame()
         {
             StopDemo();
+            ResetCamera();
             _screenHost.Content = null;
             GameCanvas.Children.Clear();
             _projectiles.Clear();
@@ -483,15 +487,67 @@ namespace BleachVsNarutoMini.UI
                 _demoTimer = null;
             }
         }
+        [DllImport("imm32.dll")]
+        private static extern IntPtr ImmAssociateContext(IntPtr hWnd, IntPtr hIMC);
 
-        // BẮT SỰ KIỆN BÀN PHÍM TỪ BÊN NGOÀI 
+        private const int WM_CHAR = 0x0102;
+        private const int WM_DEADCHAR = 0x0103;
+        private const int WM_SYSCHAR = 0x0106;
+        private const int WM_KEYDOWN = 0x0100;
+        private const int WM_KEYUP = 0x0101;
+        private const int WM_SYSKEYDOWN = 0x0104;
+        private const int WM_SYSKEYUP = 0x0105;
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                // Ngắt hoàn toàn ngữ cảnh bộ gõ (IME/Unikey) gắn vào cửa sổ game
+                ImmAssociateContext(hwnd, IntPtr.Zero);
+            }
+            ComponentDispatcher.ThreadPreprocessMessage += OnThreadPreprocessMessage;
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            ComponentDispatcher.ThreadPreprocessMessage -= OnThreadPreprocessMessage;
+            base.OnClosed(e);
+        }
+        private void OnThreadPreprocessMessage(ref MSG msg, ref bool handled)
+        {
+            if (!IsActive || Keyboard.FocusedElement is TextBox)
+                return;
+
+            int message = msg.message;
+
+            // 1. Nuốt sạch ký tự Unicode do Unikey/EVKey tự động bơm vào (ă, â, ê, ô, ơ, ư, đ...)
+            if (message == WM_CHAR || message == WM_DEADCHAR || message == WM_SYSCHAR)
+            {
+                handled = true;
+                return;
+            }
+
+            // 2. Chặn phím Backspace ảo do Unikey gửi để xóa chữ khi gõ Telex (s + w -> ư)
+            if (message == WM_KEYDOWN || message == WM_KEYUP || message == WM_SYSKEYDOWN || message == WM_SYSKEYUP)
+            {
+                int vk = msg.wParam.ToInt32();
+                int scanCode = (int)((msg.lParam.ToInt64() >> 16) & 0xFF);
+                if (vk == 0x08 && scanCode == 0)
+                {
+                    handled = true;
+                }
+            }
+        }
+
         private static Key Normalize(KeyEventArgs e)
         {
             var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
 
-            // Đổi phím số Numpad thành phím số hàng trên, để cả hai đều dùng được
             if (key >= Key.NumPad0 && key <= Key.NumPad9)
                 key = key - Key.NumPad0 + Key.D0;
+
             return key;
         }
 

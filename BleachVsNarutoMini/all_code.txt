@@ -383,6 +383,22 @@ namespace BleachVsNarutoMini.Entities
         private double _currentOffsetY;            // [Phát thêm] Độ bù chiều cao riêng của frame đang hiển thị
 
         public Image Sprite { get; }
+        public Border NameTag { get; }
+        private readonly TextBlock _nameTagText;
+        private string _displayName = "";
+
+        public string DisplayName
+        {
+            get => _displayName;
+            set
+            {
+                _displayName = value ?? "";
+                _nameTagText.Text = _displayName;
+                NameTag.Visibility = string.IsNullOrWhiteSpace(_displayName)
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+            }
+        }
         public FighterState State { get; private set; } = FighterState.Idle;
         public bool FacingRight { get; private set; }
         public int Hp { get; private set; } = 300;
@@ -448,6 +464,27 @@ namespace BleachVsNarutoMini.Entities
             };
             RenderOptions.SetBitmapScalingMode(Sprite, BitmapScalingMode.NearestNeighbor);
             Panel.SetZIndex(Sprite, 1);
+            _nameTagText = new TextBlock
+            {
+                Foreground = Brushes.White,
+                FontFamily = new FontFamily("Bahnschrift, Segoe UI"),
+                FontSize = 12,
+                FontWeight = FontWeights.Bold,
+                TextAlignment = TextAlignment.Center
+            };
+
+            NameTag = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(0xA8, 0x10, 0x0E, 0x12)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0xC8, 0x9B, 0x62)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(6, 1, 6, 1),
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed,
+                Child = _nameTagText
+            };
+            Panel.SetZIndex(NameTag, 6);
             SetClipImage(_cfg.Idle, 0);
             Draw();
         }
@@ -474,6 +511,9 @@ namespace BleachVsNarutoMini.Entities
 
             X = spawnX;
             FacingRight = playerIndex == 1;
+            NameTag.BorderBrush = playerIndex == 1
+            ? new SolidColorBrush(Color.FromRgb(0x64, 0xB5, 0xF6))
+            : new SolidColorBrush(Color.FromRgb(0xEF, 0x53, 0x50));
             Draw();
         }
 
@@ -2885,6 +2925,16 @@ namespace BleachVsNarutoMini.Entities
             Canvas.SetLeft(Sprite, X);
             Canvas.SetTop(Sprite, Y + _currentOffsetY);
             _flip.ScaleX = FacingRight ? 1 : -1;
+
+            if (NameTag != null && NameTag.Visibility == Visibility.Visible)
+            {
+                double tagWidth = NameTag.ActualWidth > 0 ? NameTag.ActualWidth : (_displayName.Length * 7.5 + 14);
+                double tagHeight = NameTag.ActualHeight > 0 ? NameTag.ActualHeight : 20;
+                double centerX = BodyX + BodyW / 2.0;
+
+                Canvas.SetLeft(NameTag, centerX - tagWidth / 2.0);
+                Canvas.SetTop(NameTag, BodyTop + _currentOffsetY - tagHeight - 6);
+            }
         }
     }
 }
@@ -3445,6 +3495,8 @@ namespace BleachVsNarutoMini.UI
 
 === FILE: UI\GameWindow.cs ===
 using System;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -3462,6 +3514,12 @@ namespace BleachVsNarutoMini.UI
     {
         public Canvas MapLayer { get; private set; }
         public Canvas GameCanvas { get; private set; }
+        private Grid _cameraLayer;
+        private readonly ScaleTransform _camScale = new(1, 1);
+        private readonly TranslateTransform _camTranslate = new(0, 0);
+        private double _currentCamZoom = 1.0;
+        private double _currentCamX = 0.0;
+        private double _currentCamY = 0.0;
         public HudView Hud { get; private set; }
         public MapData CurrentMap { get; private set; }
 
@@ -3469,6 +3527,8 @@ namespace BleachVsNarutoMini.UI
         public string SelectedP1 { get; private set; }
         public string SelectedP2 { get; private set; }
         public string SelectedMap { get; private set; }
+        public string P1CustomName { get; private set; } = "PLAYER 1";
+        public string P2CustomName { get; private set; } = "PLAYER 2";
 
         // [Má»šI] Thá»i gian má»™t tráº­n (giÃ¢y)
         public int MatchSeconds { get; set; }
@@ -3527,11 +3587,24 @@ namespace BleachVsNarutoMini.UI
 
             MapLayer = new Canvas();
             GameCanvas = new Canvas { Background = Brushes.Transparent, ClipToBounds = true };
+
+            var camTransforms = new TransformGroup();
+            camTransforms.Children.Add(_camScale);
+            camTransforms.Children.Add(_camTranslate);
+
+            _cameraLayer = new Grid
+            {
+                Width = MapLibrary.Width,
+                Height = MapLibrary.Height,
+                RenderTransform = camTransforms
+            };
+            _cameraLayer.Children.Add(MapLayer);
+            _cameraLayer.Children.Add(GameCanvas);
+
             Hud = new HudView { Visibility = Visibility.Collapsed };
             _screenHost = new ContentControl();
 
-            root.Children.Add(MapLayer);
-            root.Children.Add(GameCanvas);
+            root.Children.Add(_cameraLayer);
             root.Children.Add(Hud);
             root.Children.Add(_screenHost);
 
@@ -3564,6 +3637,66 @@ namespace BleachVsNarutoMini.UI
             CompositionTarget.Rendering -= OnRendering;
             _running = false;
         }
+        private void ResetCamera()
+        {
+            _currentCamZoom = 1.0;
+            _currentCamX = 0.0;
+            _currentCamY = 0.0;
+            _camScale.ScaleX = 1.0;
+            _camScale.ScaleY = 1.0;
+            _camTranslate.X = 0.0;
+            _camTranslate.Y = 0.0;
+        }
+
+        private void UpdateCamera(double dt)
+        {
+            if (player1 == null || player2 == null) return;
+
+            const double stageW = MapLibrary.Width;   // 1024
+            const double stageH = MapLibrary.Height;  // 640
+            const double minZoom = 1.0;               // Xa háº¿t cá»¡: hiá»‡n toÃ n bá»™ sÃ¢n Ä‘áº¥u
+            const double maxZoom = 1.32;              // Äá»©ng sÃ¡t nhau: phÃ³ng to 1.32 láº§n
+
+            // 1. Láº¥y tÃ¢m cá»§a 2 nhÃ¢n váº­t
+            double p1CenterX = player1.X + player1.Width / 2.0;
+            double p2CenterX = player2.X + player2.Width / 2.0;
+            double p1CenterY = player1.Y + player1.Height / 2.0;
+            double p2CenterY = player2.Y + player2.Height / 2.0;
+
+            double distanceX = Math.Abs(p1CenterX - p2CenterX);
+            double distanceY = Math.Abs(p1CenterY - p2CenterY);
+
+            // 2. TÃ­nh má»©c Zoom má»¥c tiÃªu dá»±a trÃªn khoáº£ng cÃ¡ch 2 ngÆ°á»i
+            // Khoáº£ng cÃ¡ch <= 180px -> phÃ³ng to tá»‘i Ä‘a (1.32x); >= 680px -> thu nhá» háº¿t cá»¡ (1.0x)
+            double effectiveDist = Math.Max(distanceX, distanceY * 1.4);
+            double t = Math.Clamp((effectiveDist - 180.0) / (680.0 - 180.0), 0.0, 1.0);
+            double targetZoom = maxZoom - t * (maxZoom - minZoom);
+
+            // 3. TÃ­nh Ä‘iá»ƒm tÃ¢m camera cáº§n nhÃ¬n vÃ o (giá»¯a 2 nhÃ¢n váº­t, hÆ¡i Æ°u tiÃªn táº§m chÃ¢n/máº·t Ä‘áº¥t)
+            double midX = (p1CenterX + p2CenterX) / 2.0;
+            double midY = Math.Min(500.0, (p1CenterY + p2CenterY) / 2.0 + 35.0);
+
+            // ÄÆ°a Ä‘iá»ƒm midX, midY vá» giá»¯a mÃ n hÃ¬nh sau khi nhÃ¢n tá»· lá»‡ Zoom
+            double targetX = (stageW / 2.0) - midX * targetZoom;
+            double targetY = (stageH / 2.0) - midY * targetZoom;
+
+            // 4. KhÃ³a rÃ¬a camera khÃ´ng bao giá» lÃ²i viá»n Ä‘en ngoÃ i báº£n Ä‘á»“
+            double minX = stageW - stageW * targetZoom; // <= 0
+            double minY = stageH - stageH * targetZoom; // <= 0
+            targetX = Math.Clamp(targetX, minX, 0.0);
+            targetY = Math.Clamp(targetY, minY, 0.0);
+
+            // 5. Ná»™i suy mÆ°á»£t (Lerp) Ä‘á»ƒ camera lia Ãªm khi 2 nhÃ¢n váº­t tá»‘c biáº¿n hoáº·c háº¥t tung
+            double smooth = 1.0 - Math.Exp(-8.0 * dt);
+            _currentCamZoom += (targetZoom - _currentCamZoom) * smooth;
+            _currentCamX += (targetX - _currentCamX) * smooth;
+            _currentCamY += (targetY - _currentCamY) * smooth;
+
+            _camScale.ScaleX = _currentCamZoom;
+            _camScale.ScaleY = _currentCamZoom;
+            _camTranslate.X = _currentCamX;
+            _camTranslate.Y = _currentCamY;
+        }
 
         private void OnRendering(object? sender, EventArgs e)
         {
@@ -3581,6 +3714,7 @@ namespace BleachVsNarutoMini.UI
             player2.UpdateLogic(dt);
             player1.TryHit(player2);
             player2.TryHit(player1);
+            UpdateCamera(dt);
             for (int i = _projectiles.Count - 1; i >= 0; i--)
             {
                 var proj = _projectiles[i];
@@ -3663,12 +3797,14 @@ namespace BleachVsNarutoMini.UI
 
         public void ShowCharacterSelect()
         {
-            var charView = new CharacterSelectView(SelectedP1, SelectedP2);
+            var charView = new CharacterSelectView(SelectedP1, SelectedP2, P1CustomName, P2CustomName);
             charView.BackClicked += ShowMenu;
-            charView.NextClicked += (p1, p2) =>
+            charView.NextClicked += (p1, p2, p1Name, p2Name) =>
             {
                 SelectedP1 = p1;
                 SelectedP2 = p2;
+                P1CustomName = p1Name;
+                P2CustomName = p2Name;
                 ShowMapSelect();
             };
             _screenHost.Content = charView;
@@ -3702,7 +3838,8 @@ namespace BleachVsNarutoMini.UI
             p2Health = _maxHealth;
 
             Hud.Visibility = Visibility.Visible;
-            Hud.SetNames(PlayerName(1, SelectedP1), PlayerName(2, SelectedP2));   // [Sá»¬A] hiá»‡n tÃªn nhÃ¢n váº­t
+            Hud.SetNames($"{P1CustomName} ({CharacterSelectView.DisplayName(SelectedP1)})",
+                         $"{P2CustomName} ({CharacterSelectView.DisplayName(SelectedP2)})");   // [Sá»¬A] hiá»‡n tÃªn nhÃ¢n váº­t
             UpdateHud(p1Health, p2Health, _maxHealth);
             UpdateChakra(200, 200, 200);                                          // [Má»šI] [PhÃ¡t thÃªm] Äá»“ng bá»™ má»©c Chakra khá»Ÿi Ä‘iá»ƒm 200
             UpdateGuard(45, 45, 45); // [PhÃ¡t thÃªm] Khá»Ÿi táº¡o thanh chá»‘ng Ä‘á»¡ Ä‘áº§y 45/45
@@ -3724,13 +3861,17 @@ namespace BleachVsNarutoMini.UI
             // [Má»šI] NhÃ¢n váº­t nÃ o cÅ©ng Ä‘Æ°á»£c: P1 Ä‘á»©ng trÃ¡i + dÃ¹ng phÃ­m P1, P2 Ä‘á»©ng pháº£i + dÃ¹ng phÃ­m P2
             player1.AssignPlayer(1, P1StartX);
             player2.AssignPlayer(2, P2StartX);
-            player1.Opponent = player2; // [PhÃ¡t thÃªm] Gáº¯n Ä‘á»‘i thá»§ Ä‘á»ƒ P1 tá»‘c biáº¿n ra sau lÆ°ng P2
-            player2.Opponent = player1; // [PhÃ¡t thÃªm] Gáº¯n Ä‘á»‘i thá»§ Ä‘á»ƒ P2 tá»‘c biáº¿n ra sau lÆ°ng P1
-            player1.OnNotEnoughChakra += () => Hud.WarnLowChakra(1); // [PhÃ¡t thÃªm] BÃ¡o Ä‘á» + rung thanh Chakra P1
-            player2.OnNotEnoughChakra += () => Hud.WarnLowChakra(2); // [PhÃ¡t thÃªm] BÃ¡o Ä‘á» + rung thanh Chakra P2
+            player1.DisplayName = P1CustomName; // <--- THÃŠM: GÃ¡n tÃªn cho P1
+            player2.DisplayName = P2CustomName; // <--- THÃŠM: GÃ¡n tÃªn cho P2
+            player1.Opponent = player2;
+            player2.Opponent = player1;
+            player1.OnNotEnoughChakra += () => Hud.WarnLowChakra(1);
+            player2.OnNotEnoughChakra += () => Hud.WarnLowChakra(2);
             GameCanvas.Children.Add(player1.Sprite);
+            GameCanvas.Children.Add(player1.NameTag); // <--- THÃŠM: Váº½ báº£ng tÃªn P1 lÃªn vÃµ Ä‘Ã i
             GameCanvas.Children.Add(player2.Sprite);
-            StartLoop(); // Báº¯t Ä‘áº§u cho phÃ©p di chuyá»ƒn
+            GameCanvas.Children.Add(player2.NameTag); // <--- THÃŠM: Váº½ báº£ng tÃªn P2 lÃªn vÃµ Ä‘Ã i
+            StartLoop();
             if (DemoMode) StartDemo();
         }
 
@@ -3840,15 +3981,100 @@ namespace BleachVsNarutoMini.UI
                 _demoTimer = null;
             }
         }
+        [DllImport("imm32.dll")]
+        private static extern IntPtr ImmAssociateContext(IntPtr hWnd, IntPtr hIMC);
+
+        private const int WM_CHAR = 0x0102;
+        private const int WM_DEADCHAR = 0x0103;
+        private const int WM_SYSCHAR = 0x0106;
+        private const int WM_KEYDOWN = 0x0100;
+        private const int WM_KEYUP = 0x0101;
+        private const int WM_SYSKEYDOWN = 0x0104;
+        private const int WM_SYSKEYUP = 0x0105;
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                // Ngáº¯t hoÃ n toÃ n ngá»¯ cáº£nh bá»™ gÃµ (IME/Unikey) gáº¯n vÃ o cá»­a sá»• game
+                ImmAssociateContext(hwnd, IntPtr.Zero);
+                HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
+            }
+        }
+
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            // Náº¿u Ä‘ang gÃµ tÃªn trong Ã´ TextBox á»Ÿ mÃ n hÃ¬nh chá»n nhÃ¢n váº­t thÃ¬ cho phÃ©p gÃµ tiáº¿ng Viá»‡t bÃ¬nh thÆ°á»ng
+            if (Keyboard.FocusedElement is TextBox)
+                return IntPtr.Zero;
+
+            // 1. Nuá»‘t sáº¡ch cÃ¡c kÃ½ tá»± Unicode do Unikey/EVKey tá»± Ä‘á»™ng bÆ¡m vÃ o (Äƒ, Ã¢, Ãª, Ã´, Æ¡, Æ°, Ä‘...)
+            if (msg == WM_CHAR || msg == WM_DEADCHAR || msg == WM_SYSCHAR)
+            {
+                handled = true;
+                return IntPtr.Zero;
+            }
+
+            // 2. Cháº·n phÃ­m Backspace áº£o do Unikey tá»± gá»­i Ä‘á»ƒ xÃ³a chá»¯ khi gÃµ Telex (nhÆ° s+w -> Æ°)
+            if ((msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP)
+                && wParam.ToInt32() == 0x08) // VK_BACK
+            {
+                int scanCode = (lParam.ToInt32() >> 16) & 0xFF;
+                // PhÃ­m Backspace tháº­t trÃªn bÃ n phÃ­m luÃ´n cÃ³ ScanCode = 14; phÃ­m áº£o cá»§a Unikey cÃ³ ScanCode = 0
+                if (scanCode == 0)
+                {
+                    handled = true;
+                    return IntPtr.Zero;
+                }
+            }
+
+            return IntPtr.Zero;
+        }
 
         // Báº®T Sá»° KIá»†N BÃ€N PHÃM Tá»ª BÃŠN NGOÃ€I 
         private static Key Normalize(KeyEventArgs e)
         {
-            var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+            // Láº¥y phÃ­m gá»‘c náº¿u Windows/IME Ä‘Ã¡nh dáº¥u ImeProcessed
+            var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey
+                    : (e.Key == Key.System ? e.SystemKey : e.Key);
 
-            // Äá»•i phÃ­m sá»‘ Numpad thÃ nh phÃ­m sá»‘ hÃ ng trÃªn, Ä‘á»ƒ cáº£ hai Ä‘á»u dÃ¹ng Ä‘Æ°á»£c
+            // Láº¥y mÃ£ quÃ©t pháº§n cá»©ng (ScanCode) vÃ  cá» phÃ­m má»Ÿ rá»™ng (ExtendedKey) tá»« KeyEventArgs
+            // Nhá» váº­y cá»¥m phÃ­m sá»‘ bÃªn pháº£i (1..6) luÃ´n hoáº¡t Ä‘á»™ng chÃ­nh xÃ¡c ká»ƒ cáº£ khi Táº®T NumLock
+            var propScan = typeof(KeyEventArgs).GetProperty("ScanCode",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+            var propExt = typeof(KeyEventArgs).GetProperty("IsExtendedKey",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+
+            if (propScan != null && propExt != null)
+            {
+                int scanCode = (int)(propScan.GetValue(e) ?? 0);
+                bool isExtended = (bool)(propExt.GetValue(e) ?? false);
+
+                // Cá»¥m phÃ­m sá»‘ Numpad bÃªn pháº£i cÃ³ IsExtendedKey == false (khÃ¡c vá»›i 4 phÃ­m mÅ©i tÃªn rá»i cÃ³ IsExtendedKey == true)
+                if (!isExtended)
+                {
+                    switch (scanCode)
+                    {
+                        case 79: return Key.D1; // Numpad 1 / End
+                        case 80: return Key.D2; // Numpad 2 / Down
+                        case 81: return Key.D3; // Numpad 3 / PageDown
+                        case 75: return Key.D4; // Numpad 4 / Left
+                        case 76: return Key.D5; // Numpad 5 / Clear
+                        case 77: return Key.D6; // Numpad 6 / Right
+                        case 71: return Key.D7; // Numpad 7 / Home
+                        case 72: return Key.D8; // Numpad 8 / Up
+                        case 73: return Key.D9; // Numpad 9 / PageUp
+                        case 82: return Key.D0; // Numpad 0 / Insert
+                    }
+                }
+            }
+
+            // PhÃ²ng há» trÆ°á»ng há»£p bÃ n phÃ­m áº£o gá»­i trá»±c tiáº¿p Key.NumPad0..9
             if (key >= Key.NumPad0 && key <= Key.NumPad9)
                 key = key - Key.NumPad0 + Key.D0;
+
             return key;
         }
 
@@ -4607,11 +4833,13 @@ namespace BleachVsNarutoMini.UI
             return id;
         }
 
-        public event Action<string, string>? NextClicked;
+        public event Action<string, string, string, string>? NextClicked;
         public event Action? BackClicked;
 
         private string _p1Id;
         private string _p2Id;
+        private readonly TextBox _p1NameBox;
+        private readonly TextBox _p2NameBox;
 
         private readonly Dictionary<string, (Border Frame, Border P1Badge, Border P2Badge)> _gridCells = new();
 
@@ -4635,7 +4863,7 @@ namespace BleachVsNarutoMini.UI
         private readonly TextBlock _p2Ult;
         private readonly TextBlock _p2Desc;
 
-        public CharacterSelectView(string lastP1 = "Naruto", string lastP2 = "Sasuke")
+        public CharacterSelectView(string lastP1 = "Naruto", string lastP2 = "Sasuke", string lastP1Name = "PLAYER 1", string lastP2Name = "PLAYER 2")
         {
             _p1Id = lastP1;
             _p2Id = lastP2;
@@ -4672,9 +4900,11 @@ namespace BleachVsNarutoMini.UI
                 Color.FromRgb(0x18, 0x25, 0x33),
                 Color.FromRgb(0x5C, 0x8A, 0xB8),
                 facingRight: true,
+                out _p1NameBox,
                 out _p1Pose, out _p1Name, out _p1Type,
                 out _p1Atk, out _p1Spd, out _p1Def,
                 out _p1Spec, out _p1Ult, out _p1Desc);
+            _p1NameBox.Text = lastP1Name;
             Grid.SetColumn(p1Panel, 0);
             bodyGrid.Children.Add(p1Panel);
 
@@ -4752,9 +4982,11 @@ namespace BleachVsNarutoMini.UI
                 Color.FromRgb(0x33, 0x16, 0x14),
                 Color.FromRgb(0xB8, 0x5C, 0x56),
                 facingRight: false,
+                out _p2NameBox,
                 out _p2Pose, out _p2Name, out _p2Type,
                 out _p2Atk, out _p2Spd, out _p2Def,
                 out _p2Spec, out _p2Ult, out _p2Desc);
+            _p2NameBox.Text = lastP2Name;
             Grid.SetColumn(p2Panel, 2);
             bodyGrid.Children.Add(p2Panel);
 
@@ -4770,8 +5002,7 @@ namespace BleachVsNarutoMini.UI
             btnBack.Height = 40;
             bottomBar.Children.Add(btnBack);
 
-            var btnNext = UiKit.MakeButton("CHá»ŒN Äáº¤U TRÆ¯á»œNG [ENTER]  â–º", (_, _) => NextClicked?.Invoke(_p1Id, _p2Id), new Thickness(0), isPrimary: true);
-            btnNext.HorizontalAlignment = HorizontalAlignment.Center;
+            var btnNext = UiKit.MakeButton("CHá»ŒN Äáº¤U TRÆ¯á»œNG [ENTER]  â–º", (_, _) => ConfirmAndNext(), new Thickness(0), isPrimary: true);
             btnNext.Width = 270;
             btnNext.Height = 42;
             bottomBar.Children.Add(btnNext);
@@ -4810,8 +5041,25 @@ namespace BleachVsNarutoMini.UI
             Content = root;
         }
 
+        private void ConfirmAndNext()
+        {
+            string p1Name = string.IsNullOrWhiteSpace(_p1NameBox.Text) ? "PLAYER 1" : _p1NameBox.Text.Trim();
+            string p2Name = string.IsNullOrWhiteSpace(_p2NameBox.Text) ? "PLAYER 2" : _p2NameBox.Text.Trim();
+            NextClicked?.Invoke(_p1Id, _p2Id, p1Name, p2Name);
+        }
+
         private void OnKeyNavigate(object sender, KeyEventArgs e)
         {
+            if (Keyboard.FocusedElement is TextBox)
+            {
+                if (e.Key == Key.Enter || e.Key == Key.Escape)
+                {
+                    Keyboard.Focus(this);
+                    e.Handled = true;
+                }
+                return;
+            }
+
             if (e.Key == Key.A || e.Key == Key.D)
             {
                 _p1Id = _p1Id == "Naruto" ? "Sasuke" : "Naruto";
@@ -4826,7 +5074,7 @@ namespace BleachVsNarutoMini.UI
             }
             else if (e.Key == Key.Enter)
             {
-                NextClicked?.Invoke(_p1Id, _p2Id);
+                ConfirmAndNext();
                 e.Handled = true;
             }
             else if (e.Key == Key.Escape)
@@ -4969,6 +5217,7 @@ namespace BleachVsNarutoMini.UI
 
         private static Border BuildCharacterDossier(
             string playerTag, Color topColor, Color bottomColor, Color borderColor, bool facingRight,
+            out TextBox nameInputBox,
             out Image poseImg, out TextBlock nameText, out TextBlock typeText,
             out TextBlock atkText, out TextBlock spdText, out TextBlock defText,
             out TextBlock specText, out TextBlock ultText, out TextBlock descText)
@@ -4976,25 +5225,44 @@ namespace BleachVsNarutoMini.UI
             var wrapper = new Grid();
             MenuKit.AddCornerRivets(wrapper);
 
-            var stack = new StackPanel { Margin = new Thickness(14, 12, 14, 12) };
+            var stack = new StackPanel { Margin = new Thickness(14, 10, 14, 10) };
 
             // NhÃ£n PLAYER 1 / PLAYER 2 á»Ÿ gÃ³c
             var headerTag = new TextBlock
             {
                 Text = playerTag,
                 FontFamily = UiKit.DisplayFont,
-                FontSize = 18,
+                FontSize = 17,
                 Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xDF, 0xD1)),
                 HorizontalAlignment = facingRight ? HorizontalAlignment.Left : HorizontalAlignment.Right,
                 RenderTransform = new SkewTransform(-8, 0)
             };
             stack.Children.Add(headerTag);
 
+            // Ã” nháº­p tÃªn hiá»ƒn thá»‹ trÃªn Ä‘áº§u nhÃ¢n váº­t
+            nameInputBox = new TextBox
+            {
+                MaxLength = 16,
+                FontFamily = UiKit.BodyFont,
+                FontSize = 13,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White,
+                CaretBrush = Brushes.White,
+                Background = new SolidColorBrush(Color.FromArgb(0xB0, 0x0E, 0x0C, 0x0E)),
+                BorderBrush = new SolidColorBrush(borderColor),
+                BorderThickness = new Thickness(1.5),
+                Padding = new Thickness(6, 2, 6, 2),
+                Margin = new Thickness(0, 4, 0, 2),
+                ToolTip = "Nháº­p tÃªn nhÃ¢n váº­t (tá»‘i Ä‘a 16 kÃ½ tá»±)"
+            };
+            InputMethod.SetIsInputMethodEnabled(nameInputBox, true);
+            stack.Children.Add(nameInputBox);
+
             // HÃ¬nh nhÃ¢n váº­t Ä‘á»©ng giá»¯a pháº§n trÃªn tháº»
             poseImg = new Image
             {
-                Width = 128,
-                Height = 128,
+                Width = 108,
+                Height = 108,
                 Stretch = Stretch.Uniform,
                 Margin = new Thickness(0, 2, 0, 6),
                 HorizontalAlignment = HorizontalAlignment.Center,
