@@ -1,4 +1,5 @@
-﻿using System.Windows.Input;
+﻿using System;
+using System.Windows.Input;
 
 namespace BleachVsNarutoMini.Entities
 {
@@ -71,6 +72,11 @@ namespace BleachVsNarutoMini.Entities
             UltimateDamage = 60,
             UltimateReach = 40,
 
+            // [Phát thêm] Chỉnh sát thương & Chakra chiêu S + U tại đây
+            BeastPrefix = "Naruto/chuong/narutochuong",
+            BeastBeamDamage = 75,
+            BeastBeamChakraCost = 120,
+
             UltimateChargeFrames = 16,
             UltimateDashSpeed = 950,
             UltimateDashDistance = 420,
@@ -84,6 +90,29 @@ namespace BleachVsNarutoMini.Entities
             StartFacingRight = true
         };
 
-        public Naruto() : base(100, Config, Key.A, Key.D, Key.K, Key.J, Key.S, Key.U, Key.I, Key.L) { }
+        public TailedBeastBeamSkill BeastSkill { get; } // [Phát thêm] Chiêu S + U
+
+        private double _narutoElapsedSeconds;
+
+        public Naruto() : base(100, Config, Key.A, Key.D, Key.K, Key.J, Key.S, Key.U, Key.I, Key.L)
+        {
+            BeastSkill = new TailedBeastBeamSkill(this, Config);
+        }
+
+        public override void UpdateLogic(double dt)
+        {
+            _narutoElapsedSeconds += dt;
+
+            // [Phát thêm] Đồng bộ trạng thái khóa bàn phím 0.3s trước khi xử lý chiêu S + U
+            SyncOpponentSkillInputLock(dt);
+
+            if (BeastSkill.IsActive)
+                return;
+
+            if (!IsKeyboardLocked && BeastSkill.TryTriggerFromInput(BlockKey, ThrowKey, FacingRight, _narutoElapsedSeconds))
+                return;
+
+            base.UpdateLogic(dt);
+        }
     }
 }

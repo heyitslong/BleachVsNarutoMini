@@ -134,9 +134,6 @@ namespace BleachVsNarutoMini.UI
                 MessageBox.Show("Không nạp được ảnh: " + path + "\n\n" + ex.Message);
                 return fallback;
             }
-            {
-                return fallback;
-            }
         }
     }
 }

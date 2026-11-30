@@ -53,6 +53,7 @@ namespace BleachVsNarutoMini.UI
         private readonly List<Entities.DustEffect> _effects = new(); // [Phát thêm] Danh sách hiệu ứng bụi đang chạy trên sân
 
         private TimeSpan _lastRender;
+        private double _matchElapsed; // [Phát thêm] Bộ đếm thời gian trận cho chiêu S + U của Naruto
         private bool _running;
         private int _shownHp1 = -1, _shownHp2 = -1;
         private double p1Health = 300;
@@ -130,6 +131,7 @@ namespace BleachVsNarutoMini.UI
         private void StartLoop()
         {
             _lastRender = TimeSpan.Zero;
+            _matchElapsed = 0; // [Phát thêm]
             if (_running) return;
             CompositionTarget.Rendering += OnRendering;
             _running = true;
@@ -211,13 +213,25 @@ namespace BleachVsNarutoMini.UI
             if (dt <= 0) return;              // WPF đôi khi báo trùng một khung
             _lastRender = now;
             if (dt > 0.05) dt = 0.05;         // tránh nhân vật "nhảy vọt" khi bị khựng
+            _matchElapsed += dt;              // [Phát thêm]
 
             if (player1 == null || player2 == null) return;
 
-            player1.UpdateLogic(dt);
-            player2.UpdateLogic(dt);
-            player1.TryHit(player2);
-            player2.TryHit(player1);
+            // [Phát thêm] Xử lý chiêu S + U (Cửu Vĩ Chưởng) cho Naruto
+            bool p1Beast = UpdateNarutoBeastSkill(player1, player2, true, dt);
+            bool p2Beast = UpdateNarutoBeastSkill(player2, player1, false, dt);
+
+            // [Phát thêm] Xử lý chiêu W + I cho Sasuke
+            bool p1SasukeTrans = UpdateSasukeTransformSkill(player1, player2, true, dt);
+            bool p2SasukeTrans = UpdateSasukeTransformSkill(player2, player1, false, dt);
+
+            bool p1LockedSkill = p1Beast || p1SasukeTrans;
+            bool p2LockedSkill = p2Beast || p2SasukeTrans;
+
+            if (!p1LockedSkill) player1.UpdateLogic(dt);
+            if (!p2LockedSkill) player2.UpdateLogic(dt);
+            if (!p1LockedSkill) player1.TryHit(player2);
+            if (!p2LockedSkill) player2.TryHit(player1);
             UpdateCamera(dt);
             for (int i = _projectiles.Count - 1; i >= 0; i--)
             {
@@ -283,6 +297,28 @@ namespace BleachVsNarutoMini.UI
                 else ShowGameOver(null);
             }
 
+        }
+
+        // [Phát thêm] Điều khiển chiêu S + U cho Naruto (cả P1 lẫn P2)
+        private bool UpdateNarutoBeastSkill(Entities.Fighter self, Entities.Fighter target, bool isP1, double dt)
+        {
+            if (self is not Entities.Naruto naruto) return false;
+            bool facingRight = (self.X + self.Width / 2.0) <= (target.X + target.Width / 2.0);
+            Key keyS = isP1 ? Key.S : Key.Down;
+            Key keyU = isP1 ? Key.U : Key.D4;
+            naruto.BeastSkill.TryTriggerFromInput(keyS, keyU, facingRight, _matchElapsed);
+            return naruto.BeastSkill.Update(dt, target);
+        }
+
+        // [Phát thêm] Điều khiển chiêu W + I cho Sasuke (cả P1 lẫn P2)
+        private bool UpdateSasukeTransformSkill(Entities.Fighter self, Entities.Fighter target, bool isP1, double dt)
+        {
+            if (self is not Entities.Sasuke sasuke) return false;
+            Key keyUp = isP1 ? Key.W : Key.Up;
+            Key keyUlt = isP1 ? Key.I : Key.D5;
+            Key keyUltAlt = isP1 ? Key.None : Key.NumPad5;
+            sasuke.TransformSkill.TryTriggerFromInput(keyUp, keyUlt, keyUltAlt);
+            return sasuke.TransformSkill.Update(dt, target);
         }
 
         public void ShowMenu()
@@ -377,6 +413,11 @@ namespace BleachVsNarutoMini.UI
             GameCanvas.Children.Add(player1.NameTag); // <--- THÊM: Vẽ bảng tên P1 lên võ đài
             GameCanvas.Children.Add(player2.Sprite);
             GameCanvas.Children.Add(player2.NameTag); // <--- THÊM: Vẽ bảng tên P2 lên võ đài
+
+            // [Phát thêm] Gắn các layer hiệu ứng chiêu S + U của Naruto lên GameCanvas
+            if (player1 is Entities.Naruto n1) n1.BeastSkill.AttachToCanvas(GameCanvas, MapLibrary.Width, n1.GroundY);
+            if (player2 is Entities.Naruto n2) n2.BeastSkill.AttachToCanvas(GameCanvas, MapLibrary.Width, n2.GroundY);
+
             StartLoop();
             if (DemoMode) StartDemo();
         }

@@ -69,7 +69,7 @@ namespace BleachVsNarutoMini.UI
             {
                 Text = winnerName == null ? "HÒA NHAU!" : winnerName + " THẮNG!",
                 FontFamily = UiKit.DisplayFont,
-                FontSize = 24,
+                FontSize = 20,
                 FontWeight = FontWeights.Bold,
                 Foreground = winnerName == null ? Brushes.White : new SolidColorBrush(Color.FromRgb(0xFF, 0xCA, 0x28)),
                 HorizontalAlignment = HorizontalAlignment.Center,

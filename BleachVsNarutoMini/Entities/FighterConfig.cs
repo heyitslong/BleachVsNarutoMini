@@ -7,7 +7,7 @@ namespace BleachVsNarutoMini.Entities
         Idle, Run, Jump, Dash, Block,
         Attack, JumpAttack, CrouchAttack,
         Throw, JumpThrow,
-        Special1, Special2, Ultimate, Transform,
+        Special1, Special2, Ultimate, Transform, BeastBeam,
         Hurt, Knockdown, GetUp, Dead
     }
 
@@ -57,6 +57,7 @@ namespace BleachVsNarutoMini.Entities
 
         public bool HasFrames => Frames > 0 && !string.IsNullOrEmpty(Prefix);
     }
+
     public class FighterConfig
     {
         public AnimClip Transform { get; init; } = new();
@@ -68,7 +69,6 @@ namespace BleachVsNarutoMini.Entities
         public bool StartFacingRight { get; init; } = true;
         public double FootPadding { get; init; } = 15;
         public double KnockdownFootPadding { get; init; } = 32; // [Phát thêm] Độ hạ thấp khung hình khi nhân vật nằm ngã/gục
-
 
         // Sát thương và tầm đánh
         public int AttackDamage { get; init; } = 5;
@@ -116,5 +116,16 @@ namespace BleachVsNarutoMini.Entities
         public AnimClip GetUp { get; init; } = new();
         public EffectConfig? DashEffect { get; init; }
         public EffectConfig? UltimateBackEffect { get; init; }
+
+        // [Phát thêm] Thông số chiêu S + U (Cửu Vĩ Chưởng) của Naruto
+        public string BeastPrefix { get; init; } = "";
+        public int BeastFrames { get; init; } = 0;
+        public int BeastBeamFrames { get; init; } = 0;
+        public int BeastBeamDamage { get; init; } = 85;
+        public double BeastBeamChakraCost { get; init; } = 90;
+        public double BeastBeamCooldown { get; init; } = 2.0;
+        public double BeastBeamDuration { get; init; } = 0.85;
+        public double BeastBeamRange { get; init; } = 520;
+        public double BeastBeamHeight { get; init; } = 130;
     }
 }
