@@ -4,6 +4,8 @@ namespace BleachVsNarutoMini.Entities
 {
     public class Sasuke : Fighter
     {
+        public SasukeTransformSkill TransformSkill { get; }
+
         private static readonly FighterConfig Config = new()
         {
             Idle = new AnimClip { Prefix = "Sasuke/dung/sasukedung", Start = 1, Frames = 4, FrameTime = 0.12 },
@@ -103,6 +105,25 @@ namespace BleachVsNarutoMini.Entities
             StartFacingRight = false
         };
 
-        public Sasuke() : base(830, Config, Key.Left, Key.Right, Key.D2, Key.D1, Key.Down, Key.D4, Key.D5, Key.D3) { }
+        public Sasuke() : base(830, Config, Key.Left, Key.Right, Key.D2, Key.D1, Key.Down, Key.D4, Key.D5, Key.D3)
+        {
+            TransformSkill = new SasukeTransformSkill(this);
+        }
+
+        public override void UpdateLogic(double dt)
+        {
+            // [Phát thêm] Đồng bộ cửa sổ khóa bàn phím 0.3s trước khi xử lý chiêu W + I
+            SyncOpponentSkillInputLock(dt);
+
+            // Ưu tiên kiểm tra và chạy chiêu W + I trước để không bị base.UpdateLogic nuốt phím I thành Chidori
+            TransformSkill.TryTriggerFromInput(UpKey, UltKey, UltAltKey);
+            if (TransformSkill.IsActive)
+            {
+                TransformSkill.UpdateFromOwner(dt, Opponent);
+                return;
+            }
+
+            base.UpdateLogic(dt);
+        }
     }
 }

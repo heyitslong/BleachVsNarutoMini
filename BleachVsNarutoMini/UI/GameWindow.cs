@@ -221,10 +221,17 @@ namespace BleachVsNarutoMini.UI
             bool p1Beast = UpdateNarutoBeastSkill(player1, player2, true, dt);
             bool p2Beast = UpdateNarutoBeastSkill(player2, player1, false, dt);
 
-            if (!p1Beast) player1.UpdateLogic(dt);
-            if (!p2Beast) player2.UpdateLogic(dt);
-            if (!p1Beast) player1.TryHit(player2);
-            if (!p2Beast) player2.TryHit(player1);
+            // [Phát thêm] Xử lý chiêu W + I cho Sasuke
+            bool p1SasukeTrans = UpdateSasukeTransformSkill(player1, player2, true, dt);
+            bool p2SasukeTrans = UpdateSasukeTransformSkill(player2, player1, false, dt);
+
+            bool p1LockedSkill = p1Beast || p1SasukeTrans;
+            bool p2LockedSkill = p2Beast || p2SasukeTrans;
+
+            if (!p1LockedSkill) player1.UpdateLogic(dt);
+            if (!p2LockedSkill) player2.UpdateLogic(dt);
+            if (!p1LockedSkill) player1.TryHit(player2);
+            if (!p2LockedSkill) player2.TryHit(player1);
             UpdateCamera(dt);
             for (int i = _projectiles.Count - 1; i >= 0; i--)
             {
@@ -301,6 +308,17 @@ namespace BleachVsNarutoMini.UI
             Key keyU = isP1 ? Key.U : Key.D4;
             naruto.BeastSkill.TryTriggerFromInput(keyS, keyU, facingRight, _matchElapsed);
             return naruto.BeastSkill.Update(dt, target);
+        }
+
+        // [Phát thêm] Điều khiển chiêu W + I cho Sasuke (cả P1 lẫn P2)
+        private bool UpdateSasukeTransformSkill(Entities.Fighter self, Entities.Fighter target, bool isP1, double dt)
+        {
+            if (self is not Entities.Sasuke sasuke) return false;
+            Key keyUp = isP1 ? Key.W : Key.Up;
+            Key keyUlt = isP1 ? Key.I : Key.D5;
+            Key keyUltAlt = isP1 ? Key.None : Key.NumPad5;
+            sasuke.TransformSkill.TryTriggerFromInput(keyUp, keyUlt, keyUltAlt);
+            return sasuke.TransformSkill.Update(dt, target);
         }
 
         public void ShowMenu()

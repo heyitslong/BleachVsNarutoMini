@@ -97,6 +97,13 @@ namespace BleachVsNarutoMini.Entities
 
         public bool TryTriggerFromInput(Key keyS, Key keyU, bool facingRight, double totalSeconds)
         {
+            // [Phát thêm] Bị khóa bàn phím sau 0.3s khi đối phương dùng I, S + U, W + I thì không được kích hoạt S + U
+            if (_owner.IsKeyboardLocked)
+            {
+                _lastSTime = -10;
+                return false;
+            }
+
             bool blockPressed = IsDown(keyS) || IsDown(_owner.BlockKey);
             bool throwPressed = IsDown(keyU) || IsDown(_owner.ThrowKey) || IsDown(_owner.ThrowAltKey);
 
