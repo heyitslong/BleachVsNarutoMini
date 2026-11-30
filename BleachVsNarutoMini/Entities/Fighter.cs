@@ -2938,7 +2938,7 @@ namespace BleachVsNarutoMini.Entities
                 double centerX = BodyX + BodyW / 2.0;
 
                 Canvas.SetLeft(NameTag, centerX - tagWidth / 2.0);
-                Canvas.SetTop(NameTag, BodyTop + _currentOffsetY - tagHeight - 6);
+                Canvas.SetTop(NameTag, BodyTop + _currentOffsetY - tagHeight - 20);
             }
         }
     }

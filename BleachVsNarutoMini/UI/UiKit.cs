@@ -8,7 +8,7 @@ namespace BleachVsNarutoMini.UI
 {
     public static class UiKit
     {
-        public static readonly FontFamily DisplayFont = new("Impact, Arial Black, Segoe UI");
+        public static readonly FontFamily DisplayFont = new("Segoe UI Black, Arial Black, Segoe UI");
         public static readonly FontFamily BodyFont = new("Bahnschrift, Arial Black, Segoe UI");
 
         public static Brush DimBackground() => new RadialGradientBrush
