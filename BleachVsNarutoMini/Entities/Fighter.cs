@@ -294,7 +294,7 @@ namespace BleachVsNarutoMini.Entities
         private double BodyW => Width * _cfg.BodyWidthRatio;
         private double BodyOffsetX => (Width - BodyW) / 2;
         private double BodyX => X + BodyOffsetX;
-        private double BodyTop => Y + 18;
+        private double BodyTop => FeetY - _cfg.BodyHeight;
         private double FeetY => Y + Height - _cfg.FootPadding;
         private double BodyH => Math.Max(20, FeetY - BodyTop);
         public Rect Bounds => new(BodyX, BodyTop, BodyW, BodyH);

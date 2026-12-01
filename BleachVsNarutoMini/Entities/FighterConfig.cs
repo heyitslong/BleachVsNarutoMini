@@ -68,6 +68,7 @@ namespace BleachVsNarutoMini.Entities
         public double GroundBottom { get; init; } = 620;
         public bool StartFacingRight { get; init; } = true;
         public double FootPadding { get; init; } = 15;
+        public double BodyHeight { get; init; } = 90;
         public double KnockdownFootPadding { get; init; } = 32; // [Phát thêm] Độ hạ thấp khung hình khi nhân vật nằm ngã/gục
 
         // Sát thương và tầm đánh

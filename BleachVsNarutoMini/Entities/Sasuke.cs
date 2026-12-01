@@ -96,12 +96,13 @@ namespace BleachVsNarutoMini.Entities
             UltimateDashSpeed = 1150,
             UltimateDashDistance = 460,
 
-            Width = 87,
-            Height = 94,
-            BodyWidthRatio = 0.5,
-            AttackReach = 22,
+            Width = 180,
+            Height = 180,
+            BodyWidthRatio = 0.28,
+            BodyHeight = 90,
+            AttackReach = 26,
             GroundBottom = 565,
-            FootPadding = 7.3,
+            FootPadding = 0,
             StartFacingRight = false
         };
 
