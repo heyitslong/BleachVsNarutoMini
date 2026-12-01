@@ -547,8 +547,8 @@ namespace BleachVsNarutoMini.Entities
                     // Frame 32 tại vị trí cũ trên không
                     SpawnAfterimage32(_owner.BodyCenterX, _owner.FeetPositionY, _owner.FacingRight, 0.14);
 
-                    // Dịch chuyển về mặt đất ở khoảng cách thu thế gọn gàng
-                    if (target != null)
+                    // Chỉ căn vị trí theo đối thủ nếu đối thủ vẫn còn sống
+                    if (target != null && !target.IsDead)
                         PlaceFacingOpponentAtHeight(target, gapBetweenBodies: 68.0, targetFeetY: _owner.GroundY);
                     else
                         _owner.SetFeetY(_owner.GroundY);
@@ -580,7 +580,10 @@ namespace BleachVsNarutoMini.Entities
             _phaseTimer = 0;
 
             if (target != null)
+            {
                 target.SetComboLock(0);
+                target.SetAirSuspend(0);
+            }
 
             _owner.ExitTransformState();
         }

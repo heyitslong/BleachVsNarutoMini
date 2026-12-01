@@ -21,7 +21,14 @@ namespace BleachVsNarutoMini.Engine
 
         public static bool IsKeyDown(Key key)
         {
-            return PressedKeys.Contains(key);
+            if (key == Key.None) return false;
+
+            // Poll trạng thái bàn phím hiện tại để dự phòng nếu sự kiện KeyDown bị bỏ lỡ.
+            return Keyboard.IsKeyDown(key) || PressedKeys.Contains(key);
+        }
+        public static void Clear()
+        {
+            PressedKeys.Clear();
         }
     }
 }
