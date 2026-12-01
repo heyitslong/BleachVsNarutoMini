@@ -269,48 +269,43 @@ namespace BleachVsNarutoMini.UI
                 ClipToBounds = true
             };
 
-            var bgImg = MenuKit.LoadImage("map/animatch_title_bg.png");
+            var bgImg = MenuKit.LoadImage("map/animatch_title_art_stage.png");
             if (bgImg != null)
             {
-                stage.Children.Add(new Image { Source = bgImg, Stretch = Stretch.Fill });
+                var background = new Image
+                {
+                    Source = bgImg,
+                    Stretch = Stretch.Fill,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                RenderOptions.SetBitmapScalingMode(background, BitmapScalingMode.HighQuality);
+                stage.Children.Add(background);
             }
             else
             {
                 stage.Background = UiKit.DimBackground();
             }
 
-            var gameTitle = MenuKit.MakeOutlinedText(
-                "ANIMATCH",
-                54,
-                new LinearGradientBrush(
-                    Color.FromRgb(0xFF, 0xF2, 0xC4),
-                    Color.FromRgb(0xFF, 0xA7, 0x36),
-                    new Point(0, 0), new Point(0, 1)),
-                Brushes.Black,
-                -5);
-            gameTitle.VerticalAlignment = VerticalAlignment.Top;
-            gameTitle.Margin = new Thickness(0, 24, 0, 0);
-            stage.Children.Add(gameTitle);
-
+            // Keep the foreground artwork inside the image and add only the working menu buttons.
             var buttonPanel = new StackPanel
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 0, 22)
+                Margin = new Thickness(0, 0, 0, 16)
             };
 
             var btnPlay = UiKit.MakeButton("▶  BẮT ĐẦU CHƠI", (_, _) => PlayClicked?.Invoke(), new Thickness(0, 0, 0, 10), isPrimary: true);
-            btnPlay.Width = 250;
-            btnPlay.Height = 46;
+            btnPlay.Width = 276;
+            btnPlay.Height = 48;
             buttonPanel.Children.Add(btnPlay);
 
             var btnExit = UiKit.MakeButton("✕  THOÁT GAME", (_, _) => Application.Current.Shutdown(), new Thickness(0), isPrimary: false);
-            btnExit.Width = 250;
-            btnExit.Height = 40;
+            btnExit.Width = 276;
+            btnExit.Height = 44;
             buttonPanel.Children.Add(btnExit);
 
             stage.Children.Add(buttonPanel);
-
             Content = new Viewbox { Stretch = Stretch.Uniform, Child = stage };
         }
 
