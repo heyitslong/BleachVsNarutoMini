@@ -44,11 +44,11 @@ namespace BleachVsNarutoMini.Entities
         private const double TransformCooldown = 5;        // [Phát thêm] Thời gian hồi chiêu biến thân (5 giây)
         private const double ChakraRegenPerSec = 10;
 
-        // [Phát thêm] Cửa sổ 0.3s cho phép bấm thủ/nhảy/di chuyển khi đối phương tung chiêu I, S + U hoặc W + I (phím O/6 khóa ngay lập tức)
-        private const double OpponentSkillReactionWindow = 0.3;
+        // Cửa sổ 1s cho phép né/đỡ khi đối phương mở chiêu lớn; tốc biến O/6 vẫn khóa ngay lập tức.
+        private const double OpponentSkillReactionWindow = 1.0;
 
-        // [Phát thêm] Thông số thanh Chống đỡ (Guard) - Tăng nhẹ lên 55 điểm
-        private const double MaxGuardValue = 55;             // Sức chịu đựng tối đa của thanh chống đỡ (55 điểm)
+        // Tăng nhẹ sức chịu đòn khi thủ: Guard tối đa 60 điểm.
+        private const double MaxGuardValue = 60;
         private const double GuardRegenPerSec = 14;          // Tốc độ hồi thanh chống đỡ mỗi giây khi không giữ nút đỡ
         private const double GuardRegenDelay = 0.75;         // Thời gian chờ sau khi đỡ đòn mới bắt đầu hồi lại (giây)
         private const double GuardVisibleDuration = 1.5;     // Thời gian thanh chống đỡ hiện lên sau khi đỡ trúng đòn (giây)
@@ -157,7 +157,7 @@ namespace BleachVsNarutoMini.Entities
         private double _airSuspendTimer;           // [Phát thêm] Bộ đếm giữ 2 nhân vật đứng trên không khi trúng nhảy đánh (0.25s)
         private bool _slamDustOnLand;              // [Phát thêm] Đánh dấu bung bụi khi chạm đất sau đòn đập từ trên không
 
-        // [Phát thêm] Trạng thái khóa bàn phím sau 0.3s (và khóa O/6 ngay lập tức) khi đối phương dùng I, S + U, W + I
+        // Trạng thái khóa input sau cửa sổ phản ứng (và khóa O/6 ngay lập tức) khi đối thủ dùng chiêu lớn.
         private bool _wasOpponentInMajorSkill;
         private double _opponentSkillReactionTimer;
         private bool _lockedByOpponentMajorSkill;
@@ -175,13 +175,12 @@ namespace BleachVsNarutoMini.Entities
         private bool _isSasukeFireBreath;          // Đang thi triển Hỏa Độn S + U của Sasuke
         private bool _sasukeFireStarted;           // Đã qua frame lấy hơi (1..11) và bắt đầu phun lửa (loop 12..20)
         private double _sasukeFireTimer;           // Thời gian đã phun lửa (tối đa 2.8s)
-        private double _sasukeFireTickTimer;       // Bộ đếm nhịp gây sát thương đốt
-        private double _sasukeFireAnimTimer;       // Bộ đếm đổi frame hiệu ứng ngọn lửa
+        private double _sasukeFireTickTimer;       // Bộ đếm nhịp gây sát thương đốt      // Bộ đếm đổi frame hiệu ứng ngọn lửa
         private double _sasukeFireSpawnTick;       // Bộ đếm sinh lớp hiệu ứng ngọn lửa trước mặt
         private int _sasukeFireFrame;              // Frame hiện tại của ngọn lửa (0..N-1)
         private int _sasukeFireBurnTicks;          // Số nhịp đã đốt trúng đối thủ (tối đa 5 nhịp trước đòn kết thúc)
         private bool _sasukeFireHasHitTarget;      // Đánh dấu đối thủ đã từng dính lửa trong chiêu
-
+        private DustEffect? _sasukeFireEffect;
         // [Phát thêm] Biến điều khiển chuỗi chiêu liên hoàn S + I của Naruto (Special2 - 15 frames) & khóa mục tiêu
         private bool _isComboLocked;               // Khóa không cho nhân vật bị trúng chiêu chạy thoát giữa combo
         private double _comboLockTimer;            // Thời gian bảo vệ tự mở khóa tránh kẹt trạng thái
@@ -217,12 +216,14 @@ namespace BleachVsNarutoMini.Entities
         private double _transformOrbMaxDist;
         private double _transformOrbExpandTimer;
         private double _transformOrbAnimTimer;
-        private double _transformOrbSpawnTick;
+        private int _transformOrbSpawnTick;
         private int _transformOrbFrame;
+
         private bool _transformOrbFacingRight;
         private bool _transformOrbDirectHit;       // True nếu trúng ngay người từ lúc đang bay (bị cuốn vào tâm vụ nổ)
         private bool _transformOrbHasDealtDamage;  // Đánh dấu đã gây sát thương rìa vụ nổ (trường hợp không trúng trực tiếp)
         private bool _transformWasDown;
+        private DustEffect? _transformOrbEffect;
 
         private int _frame;
         private int _lastHitFrame = -1;
@@ -412,11 +413,18 @@ namespace BleachVsNarutoMini.Entities
                 // Khóa phím tốc biến O/6 ngay từ khoảnh khắc đối phương tung chiêu I, S + U hoặc W + I
                 _teleportLockedByOpponentSkill = true;
 
+                double dist = Math.Abs((BodyX + BodyW / 2) - (Opponent.BodyX + Opponent.BodyW / 2));
+                bool inDangerRange = dist <= 320 || State == FighterState.Hurt || State == FighterState.Knockdown || _isComboLocked;
+
                 if (!_wasOpponentInMajorSkill)
                 {
-                    // Mở cửa sổ 0.3s đầu cho đối thủ kịp giữ nút thủ (hoặc né thường)
+                    // Mở cửa sổ phản ứng cho đối thủ kịp đỡ hoặc né thường.
                     _wasOpponentInMajorSkill = true;
                     _opponentSkillReactionTimer = OpponentSkillReactionWindow;
+                    _lockedByOpponentMajorSkill = false;
+                }
+                else if (!inDangerRange)
+                {
                     _lockedByOpponentMajorSkill = false;
                 }
                 else if (!_lockedByOpponentMajorSkill)
@@ -450,7 +458,26 @@ namespace BleachVsNarutoMini.Entities
                 }
             }
         }
+        internal void TickPassiveTimers(double dt)
+        {
+            if (Chakra < MaxChakra && ChakraRegenPerSec > 0)
+                Chakra = Math.Min(MaxChakra, Chakra + ChakraRegenPerSec * dt);
 
+            if (_guardRegenTimer > 0)
+                _guardRegenTimer = Math.Max(0, _guardRegenTimer - dt);
+            else if (State != FighterState.Block && Guard < MaxGuard && GuardRegenPerSec > 0)
+                Guard = Math.Min(MaxGuard, Guard + GuardRegenPerSec * dt);
+
+            if (_guardVisibleTimer > 0) _guardVisibleTimer = Math.Max(0, _guardVisibleTimer - dt);
+            if (_attackCooldownTimer > 0) _attackCooldownTimer = Math.Max(0, _attackCooldownTimer - dt);
+            if (_dashCooldownTimer > 0) _dashCooldownTimer = Math.Max(0, _dashCooldownTimer - dt);
+            if (_teleportCooldownTimer > 0) _teleportCooldownTimer = Math.Max(0, _teleportCooldownTimer - dt);
+            if (_throwCooldownTimer > 0) _throwCooldownTimer = Math.Max(0, _throwCooldownTimer - dt);
+            if (_special1CooldownTimer > 0) _special1CooldownTimer = Math.Max(0, _special1CooldownTimer - dt);
+            if (_special2CooldownTimer > 0) _special2CooldownTimer = Math.Max(0, _special2CooldownTimer - dt);
+            if (_ultCooldownTimer > 0) _ultCooldownTimer = Math.Max(0, _ultCooldownTimer - dt);
+            if (_transformCooldownTimer > 0) _transformCooldownTimer = Math.Max(0, _transformCooldownTimer - dt);
+        }
         public virtual void UpdateLogic(double dt)
         {
             if (!_updatedLockThisTick)
@@ -502,36 +529,7 @@ namespace BleachVsNarutoMini.Entities
             if (_airSuspendTimer > 0)
                 _airSuspendTimer = Math.Max(0, _airSuspendTimer - dt);
 
-            if (Chakra < MaxChakra && ChakraRegenPerSec > 0)
-                Chakra = Math.Min(MaxChakra, Chakra + ChakraRegenPerSec * dt);
-
-            // [Phát thêm] Giảm thời gian chờ hồi thanh chống đỡ và tự hồi khi không giữ nút đỡ
-            if (_guardRegenTimer > 0)
-                _guardRegenTimer = Math.Max(0, _guardRegenTimer - dt);
-            else if (State != FighterState.Block && Guard < MaxGuard && GuardRegenPerSec > 0)
-                Guard = Math.Min(MaxGuard, Guard + GuardRegenPerSec * dt);
-
-            // [Phát thêm] Giảm thời gian hiển thị thanh chống đỡ
-            if (_guardVisibleTimer > 0)
-                _guardVisibleTimer = Math.Max(0, _guardVisibleTimer - dt);
-
-            // [Phát thêm] Giảm thời gian hồi chiêu các kỹ năng
-            if (_attackCooldownTimer > 0)
-                _attackCooldownTimer = Math.Max(0, _attackCooldownTimer - dt);
-            if (_dashCooldownTimer > 0)
-                _dashCooldownTimer = Math.Max(0, _dashCooldownTimer - dt);
-            if (_teleportCooldownTimer > 0)
-                _teleportCooldownTimer = Math.Max(0, _teleportCooldownTimer - dt);
-            if (_throwCooldownTimer > 0)
-                _throwCooldownTimer = Math.Max(0, _throwCooldownTimer - dt);
-            if (_special1CooldownTimer > 0)
-                _special1CooldownTimer = Math.Max(0, _special1CooldownTimer - dt);
-            if (_special2CooldownTimer > 0)
-                _special2CooldownTimer = Math.Max(0, _special2CooldownTimer - dt);
-            if (_ultCooldownTimer > 0)
-                _ultCooldownTimer = Math.Max(0, _ultCooldownTimer - dt);
-            if (_transformCooldownTimer > 0)
-                _transformCooldownTimer = Math.Max(0, _transformCooldownTimer - dt);
+            TickPassiveTimers(dt);
 
             // [Phát thêm] Đếm ngược giữ chuỗi combo đánh thường; quá thời gian không bấm J tiếp sẽ quay lại đấm ban đầu
             if (State != FighterState.Attack && _attackComboStage > 0)
@@ -589,7 +587,7 @@ namespace BleachVsNarutoMini.Entities
                 teleportPressed = false;
             }
 
-            // [Phát thêm] Sau 0.3s khóa toàn bộ bàn phím (nhưng vẫn giữ trạng thái Block nếu nhân vật đã kịp vào thế thủ)
+            // Sau cửa sổ phản ứng, khóa input (nhưng vẫn giữ Block nếu nhân vật đã kịp vào thế thủ).
             if (_isComboLocked || _lockedByOpponentMajorSkill)
             {
                 attackPressed = jumpPressed = throwPressed = ultPressed = transformPressed = dashPressed = teleportPressed = false;
@@ -698,10 +696,6 @@ namespace BleachVsNarutoMini.Entities
                     }
                     else OnNotEnoughChakra?.Invoke();
                 }
-                else if (canTeleport && teleportPressed && _teleportCooldownTimer <= 0 && Chakra < TeleportChakraCost)
-                {
-                    OnNotEnoughChakra?.Invoke();
-                }
             }
             // 4. Nối combo đánh thường sang đợt tiếp theo (tối đa 4 đợt)
             else if (State == FighterState.Attack && attackPressed && _attackComboStage < 3)
@@ -713,8 +707,7 @@ namespace BleachVsNarutoMini.Entities
             // Báo thiếu Chakra khi bấm chiêu trong lúc đang ở trạng thái khác (giữ W + bấm I không bao giờ báo nhầm Chidori)
             else if ((upDown && ultPressed && _cfg.Transform.HasFrames && _transformCooldownTimer <= 0 && Chakra < TransformChakraCost) ||
                      (!upDown && ultPressed && _ultCooldownTimer <= 0 && Chakra < UltChakraCost) ||
-                     (throwPressed && _throwCooldownTimer <= 0 && Chakra < ThrowChakraCost) ||
-                     (canTeleport && teleportPressed && _teleportCooldownTimer <= 0 && Chakra < TeleportChakraCost))
+                     (throwPressed && _throwCooldownTimer <= 0 && Chakra < ThrowChakraCost))
             {
                 OnNotEnoughChakra?.Invoke();
             }
@@ -949,6 +942,8 @@ namespace BleachVsNarutoMini.Entities
             {
                 if (State != FighterState.Transform)
                 {
+                    _transformOrbEffect?.Finish();
+                    _transformOrbEffect = null;
                     _transformOrbPhase = 0;
                     return;
                 }
@@ -1012,12 +1007,20 @@ namespace BleachVsNarutoMini.Entities
                         sourceX: _transformOrbX,
                         isUltimate: true);
 
-                    if (!Opponent.IsDead)
+                    if (!Opponent.IsDead && Opponent.State != FighterState.Block)
                     {
                         Opponent._isComboLocked = true;
                         Opponent._comboLockTimer = TransformOrbExpandDuration + 0.35;
                         Opponent._knockbackVelocity = 0;
+                        Opponent._pendingKnockbackVelocity = 0;
+                        Opponent._knockbackDelayTimer = 0;
+                        Opponent._pendingKnockdownAfterDelay = false;
                         Opponent._vy = 0;
+                    }
+                    else
+                    {
+                        _transformOrbDirectHit = false;
+                        _transformOrbHasDealtDamage = true;
                     }
                 }
                 else if (_transformOrbTraveled >= _transformOrbMaxDist || hitStageEdge)
@@ -1067,6 +1070,8 @@ namespace BleachVsNarutoMini.Entities
                                 Opponent._knockbackVelocity = 0;
                             }
                         }
+                        _transformOrbEffect?.Finish();
+                        _transformOrbEffect = null;
                         _transformOrbPhase = 0;
                         return;
                     }
@@ -1103,6 +1108,8 @@ namespace BleachVsNarutoMini.Entities
 
                     if (_transformOrbExpandTimer >= TransformOrbExpandDuration)
                     {
+                        _transformOrbEffect?.Finish();
+                        _transformOrbEffect = null;
                         _transformOrbPhase = 0;
                         return;
                     }
@@ -1111,15 +1118,20 @@ namespace BleachVsNarutoMini.Entities
 
             int orbZIndex = _transformOrbPhase == 1 ? 2 : 5;
 
-            _transformOrbSpawnTick -= dt;
-            if (_transformOrbSpawnTick <= 0)
+            if (_transformOrbEffect == null)
             {
-                _transformOrbSpawnTick = 0.022;
-                OnSpawnEffect?.Invoke(new DustEffect(
-                    TransformOrbPrefix, _transformOrbFrame + 1, 1, 0.038,
+                _transformOrbEffect = new DustEffect(
+                    TransformOrbPrefix, 1, 4, 0.04,
                     _transformOrbX, _transformOrbY, _transformOrbSize, _transformOrbSize,
                     true, 0, _transformOrbFacingRight, orbZIndex,
-                    null, FighterState.Idle, 0, 0, false));
+                    null, FighterState.Idle, 0, 0, loop: true);
+                OnSpawnEffect?.Invoke(_transformOrbEffect);
+            }
+            else
+            {
+                Panel.SetZIndex(_transformOrbEffect.Sprite, orbZIndex);
+                _transformOrbEffect.UpdateTransform(
+                    _transformOrbX, _transformOrbY, _transformOrbSize, _transformOrbSize, _transformOrbFacingRight);
             }
         }
 
@@ -1457,6 +1469,9 @@ namespace BleachVsNarutoMini.Entities
 
         public void TryHit(Fighter target)
         {
+            if (IsDead || State == FighterState.Hurt || State == FighterState.Knockdown || State == FighterState.GetUp)
+                return;
+
             if (target.IsDead || target.State == FighterState.Knockdown || target.State == FighterState.GetUp)
                 return;
 
@@ -1945,7 +1960,7 @@ namespace BleachVsNarutoMini.Entities
         private void UpdateBlock(double dt)
         {
             // [Phát thêm] Chỉ hạ thế đỡ khi bị khóa trong combo (S + I, W + I) hoặc hết điểm chống đỡ;
-            // nếu bị khóa bàn phím sau 0.3s (chiêu I, S + U, W + I) nhưng đã kịp thủ trước đó thì VẪN GIỮ nguyên trạng thái thủ
+            // Nếu đã kịp thủ trong cửa sổ phản ứng thì vẫn giữ nguyên trạng thái Block.
             if (_isComboLocked || Guard <= 0)
             {
                 SetState(FighterState.Idle);
@@ -2123,6 +2138,15 @@ namespace BleachVsNarutoMini.Entities
                         _sasukeFireTickTimer = 0;
                         _sasukeFireSpawnTick = 0;
                         SpawnFootDust(1.3);
+                        int totalFireFrames = Math.Max(1, _cfg.Special1ProjectileFrames);
+                        double fireCenterXInit = (FacingRight ? (BodyX + BodyW - 2) : (BodyX + 2)) + (FacingRight ? 1 : -1) * (SasukeFireStartWidth * 0.48);
+                        double fireCenterYInit = (BodyTop + BodyH * 0.36) - SasukeFireStartHeight * 0.05;
+                        _sasukeFireEffect = new DustEffect(
+                            _cfg.Special1ProjectilePrefix, 1, totalFireFrames, 0.045,
+                            fireCenterXInit, fireCenterYInit, SasukeFireStartWidth, SasukeFireStartHeight,
+                            true, 0, FacingRight, 4,
+                            null, FighterState.Idle, 0, 0, loop: true);
+                        OnSpawnEffect?.Invoke(_sasukeFireEffect);
                         break;
                     }
                 }
@@ -2158,24 +2182,7 @@ namespace BleachVsNarutoMini.Entities
             double fireCenterX = mouthX + dir * (curW * 0.48);
             double fireCenterY = mouthY - curH * 0.05;
 
-            int totalFireFrames = Math.Max(1, _cfg.Special1ProjectileFrames);
-            _sasukeFireAnimTimer += dt;
-            while (_sasukeFireAnimTimer >= 0.045)
-            {
-                _sasukeFireAnimTimer -= 0.045;
-                _sasukeFireFrame = (_sasukeFireFrame + 1) % totalFireFrames;
-            }
-
-            _sasukeFireSpawnTick -= dt;
-            if (_sasukeFireSpawnTick <= 0)
-            {
-                _sasukeFireSpawnTick = 0.022;
-                OnSpawnEffect?.Invoke(new DustEffect(
-                    _cfg.Special1ProjectilePrefix, _sasukeFireFrame + 1, 1, 0.042,
-                    fireCenterX, fireCenterY, curW, curH,
-                    true, 0, FacingRight, 4,
-                    null, FighterState.Idle, 0, 0, false));
-            }
+            _sasukeFireEffect?.UpdateTransform(fireCenterX, fireCenterY, curW, curH, FacingRight);
 
             Rect fireBox = FacingRight
                 ? new Rect(mouthX - 6, fireCenterY - curH * 0.42, curW, curH * 0.84)
@@ -2231,7 +2238,7 @@ namespace BleachVsNarutoMini.Entities
                         ? new Rect(mouthX - 10, fireCenterY - curH * 0.46, curW + 24, curH * 0.92)
                         : new Rect(mouthX - curW - 14, fireCenterY - curH * 0.46, curW + 24, curH * 0.92);
 
-                    if (finisherBox.IntersectsWith(Opponent.Bounds) || (_sasukeFireHasHitTarget && Math.Abs(Opponent.BodyCenterX - fireCenterX) <= curW * 0.65))
+                    if (finisherBox.IntersectsWith(Opponent.Bounds))
                     {
                         Opponent.TakeDamage(
                             SasukeFireFinisherDamage,
@@ -2298,7 +2305,7 @@ namespace BleachVsNarutoMini.Entities
                         Opponent.TakeDamage(hitDmg, stunDuration: 0.55, knockdown: false, sourceX: myCenterX, lightHit: true);
                         _sp2DealtDamage += hitDmg;
 
-                        if (!Opponent.IsDead)
+                        if (!Opponent.IsDead && Opponent.State != FighterState.Block)
                         {
                             Opponent._isComboLocked = true;
                             Opponent._comboLockTimer = 3.4;
@@ -2308,6 +2315,10 @@ namespace BleachVsNarutoMini.Entities
                                 ? (BodyX + BodyW + 8 - Opponent.BodyOffsetX)
                                 : (BodyX - 8 - Opponent.BodyW - Opponent.BodyOffsetX);
                             Opponent.X = Opponent.ClampStageX(lockTargetX);
+                        }
+                        else
+                        {
+                            _skillHasHit = false;
                         }
                     }
                 }
@@ -2557,12 +2568,16 @@ namespace BleachVsNarutoMini.Entities
                         Opponent.TakeDamage(launchDmg, stunDuration: 2.2, knockdown: false, sourceX: myCenterX, launchUp: true);
                         _sp2DealtDamage += launchDmg;
 
-                        if (!Opponent.IsDead)
+                        if (!Opponent.IsDead && Opponent.State != FighterState.Block)
                         {
                             Opponent._isComboLocked = true;
                             Opponent._comboLockTimer = 4.5;
                             Opponent._vy = -1080;
                             Opponent._knockbackVelocity = dir * 35;
+                        }
+                        else
+                        {
+                            _skillHasHit = false;
                         }
                     }
                 }
@@ -2817,7 +2832,7 @@ namespace BleachVsNarutoMini.Entities
                 {
                     double oppCenterX = Opponent.BodyX + Opponent.BodyW / 2;
                     bool opponentOnRight = oppCenterX >= (BodyX + BodyW / 2);
-                    FacingRight = !opponentOnRight;
+                    FacingRight = opponentOnRight;
 
                     _sasukeSp2Phase = 7;
                     _frame = 18;
@@ -3059,8 +3074,11 @@ namespace BleachVsNarutoMini.Entities
 
         private void SetState(FighterState s)
         {
-            if (State == FighterState.Special1 && s != FighterState.Special1)
+            if ((State == FighterState.Special1 || (State == FighterState.CrouchAttack && _isToadSummonSJ))
+            && s != FighterState.Special1)
+            {
                 _special1CooldownTimer = _isSasukeFireBreath ? SasukeSpecial1Cooldown : Special1Cooldown;
+            }
 
             if (State == FighterState.Special2 && s != FighterState.Special2)
             {
@@ -3128,11 +3146,12 @@ namespace BleachVsNarutoMini.Entities
             _sasukeFireStarted = false;
             _sasukeFireTimer = 0;
             _sasukeFireTickTimer = 0;
-            _sasukeFireAnimTimer = 0;
             _sasukeFireSpawnTick = 0;
             _sasukeFireFrame = 0;
             _sasukeFireBurnTicks = 0;
             _sasukeFireHasHitTarget = false;
+            _sasukeFireEffect?.Finish();
+            _sasukeFireEffect = null;
 
             _spinRotate.Angle = 0;
             bool isSasukeSp2 = s == FighterState.Special2 && _cfg.Special2.Count >= 23;
@@ -3163,6 +3182,7 @@ namespace BleachVsNarutoMini.Entities
             State = s;
             _frame = 0;
             _timer = 0;
+            _currentFile = "";
             _stateHoldTimer = 0;
             _lastHitFrame = -1;
             _lastAttackSteppedFrame = -1;
@@ -3315,7 +3335,7 @@ namespace BleachVsNarutoMini.Entities
             }
         }
 
-        private void Draw()
+        protected void Draw()
         {
             Canvas.SetLeft(Sprite, X);
             Canvas.SetTop(Sprite, Y + _currentOffsetY);

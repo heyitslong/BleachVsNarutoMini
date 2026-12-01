@@ -23,6 +23,8 @@ namespace BleachVsNarutoMini.Entities
 
     public class TailedBeastBeamSkill
     {
+        // 1. Khai báo thêm biến ở đầu class TailedBeastBeamSkill:
+        private double _lastTriggerTime = -999;
         private readonly Naruto _owner;
         private readonly FighterConfig _cfg;
 
@@ -97,6 +99,8 @@ namespace BleachVsNarutoMini.Entities
 
         public bool TryTriggerFromInput(Key keyS, Key keyU, bool facingRight, double totalSeconds)
         {
+            if (totalSeconds - _lastTriggerTime < _cfg.BeastBeamCooldown)
+                return false;
             // [Phát thêm] Bị khóa bàn phím sau 0.3s khi đối phương dùng I, S + U, W + I thì không được kích hoạt S + U
             if (_owner.IsKeyboardLocked)
             {
@@ -128,6 +132,7 @@ namespace BleachVsNarutoMini.Entities
                 }
 
                 StartSkill(_owner.FacingRight);
+                _lastTriggerTime = totalSeconds;
                 return true;
             }
             return false;
@@ -161,6 +166,12 @@ namespace BleachVsNarutoMini.Entities
         public bool Update(double dt, Fighter? target)
         {
             if (!IsActive) return false;
+            if (_owner.IsDead)
+            {
+                HideAll();
+                Phase = BeastSkillPhase.None;
+                return false;
+            }
 
             _phaseTimer += dt;
             _animTimer += dt;
@@ -317,10 +328,11 @@ namespace BleachVsNarutoMini.Entities
 
                 case BeastSkillPhase.BeamBurst52To60:
                     {
-                        // 1. Trong BeamBurst52To60 lúc kết thúc chưởng:
                         if (_phaseTimer >= BigBeamDuration)
                         {
-                            HideAll();
+                            _muzzleBurstSprite.Visibility = Visibility.Collapsed;
+                            _beamSprite.Visibility = Visibility.Collapsed;
+                            ShowBeastFrame(42, narutoBounds);
                             Phase = BeastSkillPhase.Recovering;
                             _phaseTimer = 0;
                             if (target != null && !target.IsDead && target.State != FighterState.Knockdown)
@@ -345,10 +357,11 @@ namespace BleachVsNarutoMini.Entities
 
                 case BeastSkillPhase.Recovering:
                     {
+                        ShowBeastFrame(42, narutoBounds);
                         if (_phaseTimer >= 0.2)
                         {
+                            HideAll();
                             Phase = BeastSkillPhase.None;
-                            _owner.ExitBeastBeamState();
                         }
                         break;
                     }

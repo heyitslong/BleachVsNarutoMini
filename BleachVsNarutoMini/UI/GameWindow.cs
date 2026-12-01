@@ -19,6 +19,9 @@ namespace BleachVsNarutoMini.UI
         public Canvas MapLayer { get; private set; }
         public Canvas GameCanvas { get; private set; }
         private Grid _cameraLayer;
+        private Canvas _backgroundFxLayer;
+        private Rectangle _skillGlow;
+        private Rectangle _skillVignette;
         private readonly ScaleTransform _camScale = new(1, 1);
         private readonly TranslateTransform _camTranslate = new(0, 0);
         private double _currentCamZoom = 1.0;
@@ -43,6 +46,11 @@ namespace BleachVsNarutoMini.UI
         public bool DemoMode { get; set; }
 
         private readonly ContentControl _screenHost;
+        private readonly Border _roundAnnouncement;
+        private readonly TextBlock _roundAnnouncementText;
+        private readonly Grid _koOverlay;
+        private readonly Rectangle _koFlash;
+        private readonly TextBlock _koText;
         private DispatcherTimer _demoTimer;
         private double _maxHealth = 300;
 
@@ -53,31 +61,65 @@ namespace BleachVsNarutoMini.UI
         private readonly List<Entities.DustEffect> _effects = new(); // [Phát thêm] Danh sách hiệu ứng bụi đang chạy trên sân
 
         private TimeSpan _lastRender;
-        private double _matchElapsed; // [Phát thêm] Bộ đếm thời gian trận cho chiêu S + U của Naruto
         private bool _running;
         private int _shownHp1 = -1, _shownHp2 = -1;
+        private double _shownChakra1 = -1, _shownChakra2 = -1; 
+        private double _shownGuard1 = -1, _shownGuard2 = -1;   
+        private bool _shownGuardVis1, _shownGuardVis2;
         private double p1Health = 300;
         private double p2Health = 300;
 
         // [MỚI] Đồng hồ đếm ngược
         private double _timeLeft;
         private int _shownTime = -1;
+        private int _p1Wins = 0;
+        private int _p2Wins = 0;
+        private int _currentRound = 1;
+
+        private bool _isRoundEnding = false;
+        private double _roundEndDelayTimer = 0;
+        private string? _pendingWinnerName;
+        private int _pendingWinnerIndex;
+        private RoundEndPhase _roundEndPhase = RoundEndPhase.None;
+        private Entities.Fighter? _koFocusTarget;
+        // Khoảng 0.4s để camera áp sát, sau đó giữ cận cảnh khoảng 1s.
+        private const double KnockoutCloseupDuration = 1.4;
+        private const double KnockoutZoomOutDuration = 0.45;
+        private const double PostKnockoutActionDuration = 2.0;
+
+        private enum RoundEndPhase
+        {
+            None,
+            KnockoutCloseup,
+            ZoomOut,
+            Aftermath,
+            WinnerAnnouncement
+        }
+
+        private bool _p1WasPerformingMajorSkill;
+        private bool _p2WasPerformingMajorSkill;
+        private Entities.Fighter? _skillFocusOwner;
+        private double _skillFocusTimer;
+        private double _skillBackgroundFxTimer;
+        private const double SpecialSkillFocusDuration = 1.0;
+        private const double SpecialSkillBackgroundFxDuration = 1.2;
 
         // [MỚI] Vị trí xuất phát: người chơi 1 luôn bên trái, người chơi 2 luôn bên phải
         private const double P1StartX = 100;
         private const double P2StartX = 830;
 
         public GameWindow()
-        {
+        { 
             DemoMode = false;
             MatchSeconds = 60;              // [MỚI]
             SelectedP1 = "Naruto";          // [SỬA]
             SelectedP2 = "Sasuke";          // [SỬA]
             SelectedMap = "Arena1";
-
-            Title = "PVP Game";
+            
+            
             InputMethod.SetIsInputMethodEnabled(this, false);
             ResizeMode = ResizeMode.CanResize;
+            Title = "Animatch";
             Width = 1280;
             Height = 800;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -92,6 +134,39 @@ namespace BleachVsNarutoMini.UI
 
             MapLayer = new Canvas();
             GameCanvas = new Canvas { Background = Brushes.Transparent, ClipToBounds = true };
+            _backgroundFxLayer = new Canvas
+            {
+                Width = MapLibrary.Width,
+                Height = MapLibrary.Height,
+                IsHitTestVisible = false
+            };
+            _skillGlow = new Rectangle
+            {
+                Width = MapLibrary.Width,
+                Height = MapLibrary.Height,
+                IsHitTestVisible = false,
+                Opacity = 0
+            };
+            _skillVignette = new Rectangle
+            {
+                Width = MapLibrary.Width,
+                Height = MapLibrary.Height,
+                Fill = new RadialGradientBrush
+                {
+                    Center = new Point(0.5, 0.5),
+                    RadiusX = 0.72,
+                    RadiusY = 0.78,
+                    GradientStops = new GradientStopCollection
+                    {
+                        new GradientStop(Colors.Transparent, 0.35),
+                        new GradientStop(Color.FromArgb(0x78, 0x00, 0x00, 0x00), 1.0)
+                    }
+                },
+                IsHitTestVisible = false,
+                Opacity = 0
+            };
+            _backgroundFxLayer.Children.Add(_skillGlow);
+            _backgroundFxLayer.Children.Add(_skillVignette);
 
             var camTransforms = new TransformGroup();
             camTransforms.Children.Add(_camScale);
@@ -104,13 +179,79 @@ namespace BleachVsNarutoMini.UI
                 RenderTransform = camTransforms
             };
             _cameraLayer.Children.Add(MapLayer);
+            _cameraLayer.Children.Add(_backgroundFxLayer);
             _cameraLayer.Children.Add(GameCanvas);
 
             Hud = new HudView { Visibility = Visibility.Collapsed };
             _screenHost = new ContentControl();
 
+            _roundAnnouncementText = new TextBlock
+            {
+                Text = "",
+                FontSize = 26,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.NoWrap
+            };
+
+            _roundAnnouncement = new Border
+            {
+                Width = 900,
+                Padding = new Thickness(24, 18, 24, 18),
+                Background = new SolidColorBrush(Color.FromArgb(220, 20, 16, 24)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(255, 213, 79)),
+                BorderThickness = new Thickness(3),
+                CornerRadius = new CornerRadius(8),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false,
+                Child = new Viewbox
+                {
+                    Stretch = Stretch.Uniform,
+                    MaxHeight = 38,
+                    Child = _roundAnnouncementText
+                }
+            };
+
+            _koFlash = new Rectangle
+            {
+                Fill = new SolidColorBrush(Color.FromRgb(150, 18, 28)),
+                Opacity = 0,
+                IsHitTestVisible = false
+            };
+            _koText = new TextBlock
+            {
+                Text = "K.O.",
+                FontSize = 108,
+                FontWeight = FontWeights.Black,
+                Foreground = new SolidColorBrush(Color.FromRgb(255, 225, 115)),
+                TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Opacity = 0,
+                Effect = new System.Windows.Media.Effects.DropShadowEffect
+                {
+                    Color = Colors.Black,
+                    BlurRadius = 22,
+                    ShadowDepth = 5,
+                    Opacity = 0.9
+                },
+                IsHitTestVisible = false
+            };
+            _koOverlay = new Grid
+            {
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            _koOverlay.Children.Add(_koFlash);
+            _koOverlay.Children.Add(_koText);
+
             root.Children.Add(_cameraLayer);
             root.Children.Add(Hud);
+            root.Children.Add(_koOverlay);
+            root.Children.Add(_roundAnnouncement);
             root.Children.Add(_screenHost);
 
             Content = new Viewbox
@@ -122,7 +263,8 @@ namespace BleachVsNarutoMini.UI
             CurrentMap = MapLibrary.Get(SelectedMap);
             MapRenderer.Draw(MapLayer, CurrentMap);
 
-
+            Deactivated += (_, _) => Engine.InputManager.Clear();
+            LostKeyboardFocus += (_, _) => Engine.InputManager.Clear();
 
             ShowMenu();
         }
@@ -131,7 +273,6 @@ namespace BleachVsNarutoMini.UI
         private void StartLoop()
         {
             _lastRender = TimeSpan.Zero;
-            _matchElapsed = 0; // [Phát thêm]
             if (_running) return;
             CompositionTarget.Rendering += OnRendering;
             _running = true;
@@ -152,6 +293,13 @@ namespace BleachVsNarutoMini.UI
             _camScale.ScaleY = 1.0;
             _camTranslate.X = 0.0;
             _camTranslate.Y = 0.0;
+            _p1WasPerformingMajorSkill = false;
+            _p2WasPerformingMajorSkill = false;
+            _skillFocusOwner = null;
+            _skillFocusTimer = 0;
+            _skillBackgroundFxTimer = 0;
+            _skillGlow.Opacity = 0;
+            _skillVignette.Opacity = 0;
         }
 
         private void UpdateCamera(double dt)
@@ -182,6 +330,20 @@ namespace BleachVsNarutoMini.UI
             double midX = (p1CenterX + p2CenterX) / 2.0;
             double midY = Math.Min(500.0, (p1CenterY + p2CenterY) / 2.0 + 35.0);
 
+            // Trong cửa sổ phản ứng, đưa camera vào nhân vật vừa mở chiêu.
+            if (_roundEndPhase == RoundEndPhase.KnockoutCloseup && _koFocusTarget != null)
+            {
+                targetZoom = Math.Max(targetZoom, 2.2);
+                midX = _koFocusTarget.X + _koFocusTarget.Width / 2.0;
+                midY = _koFocusTarget.Y + _koFocusTarget.Height / 2.0;
+            }
+            else if (_skillFocusTimer > 0 && _skillFocusOwner != null && !_skillFocusOwner.IsDead)
+            {
+                targetZoom = Math.Max(targetZoom, 1.8);
+                midX = _skillFocusOwner.X + _skillFocusOwner.Width / 2.0;
+                midY = _skillFocusOwner.Y + _skillFocusOwner.Height / 2.0;
+            }
+
             // Đưa điểm midX, midY về giữa màn hình sau khi nhân tỷ lệ Zoom
             double targetX = (stageW / 2.0) - midX * targetZoom;
             double targetY = (stageH / 2.0) - midY * targetZoom;
@@ -204,6 +366,58 @@ namespace BleachVsNarutoMini.UI
             _camTranslate.Y = _currentCamY;
         }
 
+        private void TriggerMajorSkillFocus(Entities.Fighter caster, string characterId)
+        {
+            _skillFocusOwner = caster;
+            _skillFocusTimer = SpecialSkillFocusDuration;
+            _skillBackgroundFxTimer = SpecialSkillBackgroundFxDuration;
+
+            Color accent = string.Equals(characterId, "Sasuke", StringComparison.OrdinalIgnoreCase)
+                ? Color.FromRgb(0x72, 0xA5, 0xFF)
+                : Color.FromRgb(0xFF, 0x9A, 0x3D);
+
+            double centerX = Math.Clamp((caster.X + caster.Width / 2.0) / MapLibrary.Width, 0.1, 0.9);
+            double centerY = Math.Clamp((caster.Y + caster.Height / 2.0) / MapLibrary.Height, 0.1, 0.9);
+            _skillGlow.Fill = new RadialGradientBrush
+            {
+                Center = new Point(centerX, centerY),
+                GradientOrigin = new Point(centerX, centerY),
+                RadiusX = 0.82,
+                RadiusY = 0.82,
+                GradientStops = new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(0x76, accent.R, accent.G, accent.B), 0.0),
+                    new GradientStop(Color.FromArgb(0x35, accent.R, accent.G, accent.B), 0.38),
+                    new GradientStop(Color.FromArgb(0x00, accent.R, accent.G, accent.B), 0.86)
+                }
+            };
+            _skillGlow.Opacity = 0.68;
+            _skillVignette.Opacity = 0.7;
+        }
+
+        private void UpdateMajorSkillBackgroundFx(double dt)
+        {
+            if (_skillFocusTimer > 0)
+                _skillFocusTimer = Math.Max(0, _skillFocusTimer - dt);
+
+            if (_skillBackgroundFxTimer <= 0)
+            {
+                _skillGlow.Opacity = 0;
+                _skillVignette.Opacity = 0;
+                if (_skillFocusTimer <= 0)
+                    _skillFocusOwner = null;
+                return;
+            }
+
+            _skillBackgroundFxTimer = Math.Max(0, _skillBackgroundFxTimer - dt);
+            double fade = _skillBackgroundFxTimer / SpecialSkillBackgroundFxDuration;
+            _skillGlow.Opacity = 0.68 * fade;
+            _skillVignette.Opacity = 0.7 * fade;
+
+            if (_skillFocusTimer <= 0)
+                _skillFocusOwner = null;
+        }
+
         private void OnRendering(object? sender, EventArgs e)
         {
             var now = ((RenderingEventArgs)e).RenderingTime;
@@ -213,25 +427,90 @@ namespace BleachVsNarutoMini.UI
             if (dt <= 0) return;              // WPF đôi khi báo trùng một khung
             _lastRender = now;
             if (dt > 0.05) dt = 0.05;         // tránh nhân vật "nhảy vọt" khi bị khựng
-            _matchElapsed += dt;              // [Phát thêm]
 
             if (player1 == null || player2 == null) return;
 
-            // [Phát thêm] Xử lý chiêu S + U (Cửu Vĩ Chưởng) cho Naruto
-            bool p1Beast = UpdateNarutoBeastSkill(player1, player2, true, dt);
-            bool p2Beast = UpdateNarutoBeastSkill(player2, player1, false, dt);
+            // Tạm dừng trận đấu trong lúc hiện thông báo kết quả hiệp.
+            if (_isRoundEnding)
+            {
+                if (_roundEndPhase == RoundEndPhase.KnockoutCloseup)
+                {
+                    UpdateCamera(dt);
+                    _roundEndDelayTimer -= dt;
+                    double fade = Math.Clamp(_roundEndDelayTimer / KnockoutCloseupDuration, 0, 1);
+                    _koFlash.Opacity = 0.28 * fade;
+                    _koText.Opacity = Math.Min(1, (KnockoutCloseupDuration - _roundEndDelayTimer) * 4);
+                    if (_roundEndDelayTimer <= 0)
+                    {
+                        _roundEndPhase = RoundEndPhase.ZoomOut;
+                        _roundEndDelayTimer = KnockoutZoomOutDuration;
+                    }
+                    return;
+                }
 
-            // [Phát thêm] Xử lý chiêu W + I cho Sasuke
-            bool p1SasukeTrans = UpdateSasukeTransformSkill(player1, player2, true, dt);
-            bool p2SasukeTrans = UpdateSasukeTransformSkill(player2, player1, false, dt);
+                if (_roundEndPhase == RoundEndPhase.ZoomOut)
+                {
+                    UpdateCamera(dt);
+                    _roundEndDelayTimer -= dt;
+                    if (_roundEndDelayTimer <= 0)
+                    {
+                        _roundEndPhase = RoundEndPhase.Aftermath;
+                        _roundEndDelayTimer = PostKnockoutActionDuration;
+                        _isRoundEnding = false;
+                        Engine.InputManager.SetInputSuppressed(true);
+                        _koOverlay.Visibility = Visibility.Collapsed;
+                    }
+                    return;
+                }
 
-            bool p1LockedSkill = p1Beast || p1SasukeTrans;
-            bool p2LockedSkill = p2Beast || p2SasukeTrans;
+                if (_roundEndPhase == RoundEndPhase.WinnerAnnouncement)
+                {
+                    _roundEndDelayTimer -= dt;
+                    if (_roundEndDelayTimer <= 0)
+                    {
+                        _isRoundEnding = false;
+                        _roundEndPhase = RoundEndPhase.None;
+                        Engine.InputManager.SetInputSuppressed(false);
+                        Engine.InputManager.Clear();
+                        HandleRoundEnd(_pendingWinnerName, _pendingWinnerIndex);
+                    }
+                    return;
+                }
+            }
 
-            if (!p1LockedSkill) player1.UpdateLogic(dt);
-            if (!p2LockedSkill) player2.UpdateLogic(dt);
-            if (!p1LockedSkill) player1.TryHit(player2);
-            if (!p2LockedSkill) player2.TryHit(player1);
+            if (_roundEndPhase == RoundEndPhase.Aftermath)
+            {
+                _roundEndDelayTimer -= dt;
+                if (_roundEndDelayTimer <= 0)
+                {
+                    _roundEndPhase = RoundEndPhase.WinnerAnnouncement;
+                    _isRoundEnding = true;
+                    _roundEndDelayTimer = 2.5;
+                    _koFocusTarget = null;
+                    _roundAnnouncementText.Text = _pendingWinnerName == null
+                        ? $"ROUND {_currentRound} — HÒA!"
+                        : $"ROUND {_currentRound} — {_pendingWinnerName} THẮNG!";
+                    _roundAnnouncement.Visibility = Visibility.Visible;
+                    return;
+                }
+            }
+
+            player1.UpdateLogic(dt);
+            player2.UpdateLogic(dt);
+
+            bool p1InMajorSkill = player1.IsPerformingMajorSkill;
+            bool p2InMajorSkill = player2.IsPerformingMajorSkill;
+            if (p1InMajorSkill && !_p1WasPerformingMajorSkill)
+                TriggerMajorSkillFocus(player1, SelectedP1);
+            else if (p2InMajorSkill && !_p2WasPerformingMajorSkill)
+                TriggerMajorSkillFocus(player2, SelectedP2);
+
+            _p1WasPerformingMajorSkill = p1InMajorSkill;
+            _p2WasPerformingMajorSkill = p2InMajorSkill;
+            UpdateMajorSkillBackgroundFx(dt);
+
+            player1.TryHit(player2);
+            player2.TryHit(player1);
             UpdateCamera(dt);
             for (int i = _projectiles.Count - 1; i >= 0; i--)
             {
@@ -267,8 +546,22 @@ namespace BleachVsNarutoMini.UI
             }
 
             // [MỚI] Thanh chakra
-            UpdateChakra(player1.Chakra, player2.Chakra, player1.MaxChakra);
-            UpdateGuard(player1.Guard, player2.Guard, player1.MaxGuard, player1.ShowGuardBar, player2.ShowGuardBar); // [Phát thêm] Cập nhật thanh chống đỡ
+            if (Math.Abs(player1.Chakra - _shownChakra1) > 0.1 || Math.Abs(player2.Chakra - _shownChakra2) > 0.1)
+            {
+                _shownChakra1 = player1.Chakra;
+                _shownChakra2 = player2.Chakra;
+                UpdateChakra(player1.Chakra, player2.Chakra, player1.MaxChakra);
+            }
+
+            if (Math.Abs(player1.Guard - _shownGuard1) > 0.1 || Math.Abs(player2.Guard - _shownGuard2) > 0.1 ||
+                player1.ShowGuardBar != _shownGuardVis1 || player2.ShowGuardBar != _shownGuardVis2)
+            {
+                _shownGuard1 = player1.Guard;
+                _shownGuard2 = player2.Guard;
+                _shownGuardVis1 = player1.ShowGuardBar;
+                _shownGuardVis2 = player2.ShowGuardBar;
+                UpdateGuard(player1.Guard, player2.Guard, player1.MaxGuard, player1.ShowGuardBar, player2.ShowGuardBar);
+            }
 
 
             // [MỚI] Đồng hồ đếm ngược (tính theo dt nên dừng game là đồng hồ dừng theo)
@@ -284,48 +577,31 @@ namespace BleachVsNarutoMini.UI
                 }
             }
 
-            // [SỬA] Tên người thắng lấy theo nhân vật đã chọn; truyền null nghĩa là HÒA
-            if (player1.IsDead && player2.IsDead) ShowGameOver(null);
-            else if (player1.IsDead) ShowGameOver(PlayerLabel(2, SelectedP2));
-            else if (player2.IsDead) ShowGameOver(PlayerLabel(1, SelectedP1));
-            // [MỚI] Hết giờ: ai còn nhiều máu hơn thì thắng, bằng nhau thì hòa
-            // [Phát thêm] Chỉ xét hết giờ khi không phải chế độ Vô hạn (MatchSeconds > 0)
+            if (player1.IsDead && player2.IsDead) BeginRoundEnd(null, 0);
+            else if (player1.IsDead) BeginRoundEnd(PlayerLabel(2, SelectedP2), 2);
+            else if (player2.IsDead) BeginRoundEnd(PlayerLabel(1, SelectedP1), 1);
             else if (MatchSeconds > 0 && _timeLeft <= 0)
             {
-                if (player1.Hp > player2.Hp) ShowGameOver(PlayerLabel(1, SelectedP1));
-                else if (player2.Hp > player1.Hp) ShowGameOver(PlayerLabel(2, SelectedP2));
-                else ShowGameOver(null);
+                if (player1.Hp > player2.Hp) BeginRoundEnd(PlayerLabel(1, SelectedP1), 1);
+                else if (player2.Hp > player1.Hp) BeginRoundEnd(PlayerLabel(2, SelectedP2), 2);
+                else BeginRoundEnd(null, 0);
             }
 
         }
 
-        // [Phát thêm] Điều khiển chiêu S + U cho Naruto (cả P1 lẫn P2)
-        private bool UpdateNarutoBeastSkill(Entities.Fighter self, Entities.Fighter target, bool isP1, double dt)
-        {
-            if (self is not Entities.Naruto naruto) return false;
-            bool facingRight = (self.X + self.Width / 2.0) <= (target.X + target.Width / 2.0);
-            Key keyS = isP1 ? Key.S : Key.Down;
-            Key keyU = isP1 ? Key.U : Key.D4;
-            naruto.BeastSkill.TryTriggerFromInput(keyS, keyU, facingRight, _matchElapsed);
-            return naruto.BeastSkill.Update(dt, target);
-        }
-
-        // [Phát thêm] Điều khiển chiêu W + I cho Sasuke (cả P1 lẫn P2)
-        private bool UpdateSasukeTransformSkill(Entities.Fighter self, Entities.Fighter target, bool isP1, double dt)
-        {
-            if (self is not Entities.Sasuke sasuke) return false;
-            Key keyUp = isP1 ? Key.W : Key.Up;
-            Key keyUlt = isP1 ? Key.I : Key.D5;
-            Key keyUltAlt = isP1 ? Key.None : Key.NumPad5;
-            sasuke.TransformSkill.TryTriggerFromInput(keyUp, keyUlt, keyUltAlt);
-            return sasuke.TransformSkill.Update(dt, target);
-        }
-
         public void ShowMenu()
         {
+            _roundAnnouncement.Visibility = Visibility.Collapsed;
+            _koOverlay.Visibility = Visibility.Collapsed;
             StopDemo();
             StopLoop();
             ResetCamera();
+            _isRoundEnding = false;
+            _roundEndDelayTimer = 0;
+            _roundEndPhase = RoundEndPhase.None;
+            _koFocusTarget = null;
+            BleachVsNarutoMini.Engine.InputManager.SetInputSuppressed(false);
+            BleachVsNarutoMini.Engine.InputManager.Clear();
             Hud.Visibility = Visibility.Collapsed;
             GameCanvas.Children.Clear();
             _projectiles.Clear();
@@ -335,22 +611,20 @@ namespace BleachVsNarutoMini.UI
             titleView.PlayClicked += ShowCharacterSelect;
             _screenHost.Content = titleView;
         }
-
         public void ShowCharacterSelect()
         {
             var charView = new CharacterSelectView(SelectedP1, SelectedP2, P1CustomName, P2CustomName);
             charView.BackClicked += ShowMenu;
-            charView.NextClicked += (p1, p2, p1Name, p2Name) =>
+            charView.NextClicked += (p1Id, p2Id, p1Name, p2Name) =>
             {
-                SelectedP1 = p1;
-                SelectedP2 = p2;
+                SelectedP1 = p1Id;
+                SelectedP2 = p2Id;
                 P1CustomName = p1Name;
                 P2CustomName = p2Name;
                 ShowMapSelect();
             };
             _screenHost.Content = charView;
         }
-
         public void ShowMapSelect()
         {
             var mapView = new MapSelectView(SelectedMap, MatchSeconds);
@@ -359,15 +633,20 @@ namespace BleachVsNarutoMini.UI
             {
                 SelectedMap = map;
                 MatchSeconds = seconds;
-                StartGame();
+                StartNewMatch();
             };
             _screenHost.Content = mapView;
         }
 
+
         public void StartGame()
         {
+            _roundAnnouncement.Visibility = Visibility.Collapsed;
+            _koOverlay.Visibility = Visibility.Collapsed;
             StopDemo();
             ResetCamera();
+            BleachVsNarutoMini.Engine.InputManager.SetInputSuppressed(false);
+            BleachVsNarutoMini.Engine.InputManager.Clear();
             _screenHost.Content = null;
             GameCanvas.Children.Clear();
             _projectiles.Clear();
@@ -382,13 +661,22 @@ namespace BleachVsNarutoMini.UI
             Hud.Visibility = Visibility.Visible;
             Hud.SetNames($"{P1CustomName} ({CharacterSelectView.DisplayName(SelectedP1)})",
                          $"{P2CustomName} ({CharacterSelectView.DisplayName(SelectedP2)})");   // [SỬA] hiện tên nhân vật
+            Hud.SetMatchScore(_p1Wins, _p2Wins, _currentRound);
             UpdateHud(p1Health, p2Health, _maxHealth);
             UpdateChakra(200, 200, 200);                                          // [MỚI] [Phát thêm] Đồng bộ mức Chakra khởi điểm 200
-            UpdateGuard(45, 45, 45); // [Phát thêm] Khởi tạo thanh chống đỡ đầy 45/45
+            UpdateGuard(60, 60, 60); // Khởi tạo thanh chống đỡ đầy 60/60
 
             // [MỚI] Đặt lại đồng hồ và HUD cho trận mới
             _shownHp1 = -1;
             _shownHp2 = -1;
+            _shownChakra1 = -1; 
+            _shownChakra2 = -1;
+            _shownGuard1 = -1;
+            _shownGuard2 = -1;
+            _isRoundEnding = false;
+            _roundEndDelayTimer = 0;
+            _roundEndPhase = RoundEndPhase.None;
+            _koFocusTarget = null;
             _timeLeft = MatchSeconds;
             _shownTime = MatchSeconds;
             if (MatchSeconds > 0) Hud.SetTime(MatchSeconds);
@@ -413,11 +701,7 @@ namespace BleachVsNarutoMini.UI
             GameCanvas.Children.Add(player1.NameTag); // <--- THÊM: Vẽ bảng tên P1 lên võ đài
             GameCanvas.Children.Add(player2.Sprite);
             GameCanvas.Children.Add(player2.NameTag); // <--- THÊM: Vẽ bảng tên P2 lên võ đài
-
-            // [Phát thêm] Gắn các layer hiệu ứng chiêu S + U của Naruto lên GameCanvas
-            if (player1 is Entities.Naruto n1) n1.BeastSkill.AttachToCanvas(GameCanvas, MapLibrary.Width, n1.GroundY);
-            if (player2 is Entities.Naruto n2) n2.BeastSkill.AttachToCanvas(GameCanvas, MapLibrary.Width, n2.GroundY);
-
+            this.Focus();
             StartLoop();
             if (DemoMode) StartDemo();
         }
@@ -443,6 +727,7 @@ namespace BleachVsNarutoMini.UI
                 StageWidth = MapLibrary.Width,
                 Platforms = CurrentMap.Obstacles
             };
+            n.BeastSkill.AttachToCanvas(GameCanvas, MapLibrary.Width, n.GroundY);
             n.OnSpawnProjectile += AddProjectile;
             n.OnSpawnEffect += AddEffect; // [Phát thêm] Lắng nghe hiệu ứng bụi của Naruto
             return n;
@@ -454,10 +739,10 @@ namespace BleachVsNarutoMini.UI
             return "PLAYER " + index + " - " + CharacterSelectView.DisplayName(characterId);
         }
 
-        // "PLAYER 1 (NARUTO)" 
-        private static string PlayerLabel(int index, string characterId)
+        private string PlayerLabel(int index, string characterId)
         {
-            return "PLAYER " + index + " (" + CharacterSelectView.DisplayName(characterId).ToUpper() + ")";
+            string customName = index == 1 ? P1CustomName : P2CustomName;
+            return $"{customName.ToUpper()} ({CharacterSelectView.DisplayName(characterId).ToUpper()})";
         }
 
         private void AddProjectile(Entities.Projectile proj)
@@ -473,14 +758,92 @@ namespace BleachVsNarutoMini.UI
             GameCanvas.Children.Add(effect.Sprite);
         }
 
+        private void BeginRoundEnd(string? winnerName, int winnerIndex)
+        {
+            if (_roundEndPhase != RoundEndPhase.None) return;
+
+            _isRoundEnding = true;
+            _pendingWinnerName = winnerName;
+            _pendingWinnerIndex = winnerIndex;
+
+            _koFocusTarget = player1.IsDead ? player1 : player2.IsDead ? player2 : null;
+            if (_koFocusTarget != null)
+            {
+                _roundEndPhase = RoundEndPhase.KnockoutCloseup;
+                _roundEndDelayTimer = KnockoutCloseupDuration;
+                _koFlash.Opacity = 0.28;
+                _koText.Opacity = 0;
+                _koOverlay.Visibility = Visibility.Visible;
+                _roundAnnouncement.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                // Hết giờ thì không phát hiệu ứng K.O.; hiện thông báo kết quả như trước.
+                _roundEndPhase = RoundEndPhase.WinnerAnnouncement;
+                _roundEndDelayTimer = 2.5;
+                _roundAnnouncementText.Text = winnerName == null
+                    ? $"ROUND {_currentRound} — HÒA!"
+                    : $"ROUND {_currentRound} — {winnerName} THẮNG!";
+                _roundAnnouncement.Visibility = Visibility.Visible;
+            }
+        }
+
+        // Xử lý kết thúc từng hiệp theo luật BO3 (ai chạm 2 trận thắng trước thì thắng chung cuộc)
+        private void HandleRoundEnd(string? winnerName, int winnerIndex)
+        {
+            StopDemo();
+            StopLoop();
+
+            if (winnerIndex == 1)
+            {
+                _p1Wins++;
+                if (_p1Wins < 2)
+                {
+                    _currentRound++;
+                    StartGame();
+                    return;
+                }
+            }
+            else if (winnerIndex == 2)
+            {
+                _p2Wins++;
+                if (_p2Wins < 2)
+                {
+                    _currentRound++;
+                    StartGame();
+                    return;
+                }
+            }
+            else
+            {
+                // Hiệp hòa: không cộng điểm cho ai, đánh lại hiệp hiện tại để phân thắng bại
+                StartGame();
+                return;
+            }
+
+            ShowGameOver(winnerName, winnerIndex);
+        }
+
+        // Hàm ShowGameOver:
         // [SỬA] winnerName = null nghĩa là HÒA
-        public void ShowGameOver(string winnerName)
+        private void StartNewMatch()
+        {
+            _p1Wins = 0;
+            _p2Wins = 0;
+            _currentRound = 1;
+            StartGame();
+        }
+
+        
+
+        // [SỬA] winnerName = null nghĩa là HÒA
+        public void ShowGameOver(string? winnerName, int winnerIndex = 0)
         {
             StopDemo();
             StopLoop(); // Dừng nhân vật khi có người thắng
 
-            var over = new GameOverView(winnerName);
-            over.ReplayClicked += StartGame;
+            var over = new GameOverView(winnerName, winnerIndex, _p1Wins, _p2Wins);
+            over.ReplayClicked += StartNewMatch;
             over.MenuClicked += ShowMenu;
             _screenHost.Content = over;
         }
@@ -497,7 +860,7 @@ namespace BleachVsNarutoMini.UI
             Hud.SetChakra(p1Chakra, p2Chakra, maxChakra);
         }
         // [Phát thêm] Cập nhật thanh chống đỡ
-        public void UpdateGuard(double p1Guard, double p2Guard, double maxGuard = 45, bool showP1 = false, bool showP2 = false)
+        public void UpdateGuard(double p1Guard, double p2Guard, double maxGuard = 60, bool showP1 = false, bool showP2 = false)
         {
             Hud.SetGuard(p1Guard, p2Guard, maxGuard, showP1, showP2);
         }
@@ -553,6 +916,9 @@ namespace BleachVsNarutoMini.UI
 
         protected override void OnClosed(EventArgs e)
         {
+            StopLoop();
+            StopDemo();
+            Engine.InputManager.Clear();
             ComponentDispatcher.ThreadPreprocessMessage -= OnThreadPreprocessMessage;
             base.OnClosed(e);
         }
@@ -601,7 +967,7 @@ namespace BleachVsNarutoMini.UI
 
             if (key == Key.F11)
             {
-                ToggleFullScreen();
+                if (!e.IsRepeat) ToggleFullScreen();
                 return;
             }
 
@@ -628,14 +994,6 @@ namespace BleachVsNarutoMini.UI
             base.OnKeyUp(e);
             BleachVsNarutoMini.Engine.InputManager.KeyUp(Normalize(e));
         }
-        private bool CheckCollision(Image img1, Image img2)
-        {
-
-            Rect hitbox1 = new Rect(Canvas.GetLeft(img1), Canvas.GetTop(img1), img1.Width, img1.Height);
-
-            Rect hitbox2 = new Rect(Canvas.GetLeft(img2), Canvas.GetTop(img2), img2.Width, img2.Height);
-
-            return hitbox1.IntersectsWith(hitbox2);
-        }
+        
     }
 }

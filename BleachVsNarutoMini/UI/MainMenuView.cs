@@ -269,35 +269,43 @@ namespace BleachVsNarutoMini.UI
                 ClipToBounds = true
             };
 
-            var bgImg = MenuKit.LoadImage("map/title_screen_bg.png");
+            var bgImg = MenuKit.LoadImage("map/animatch_title_art_stage.png");
             if (bgImg != null)
             {
-                stage.Children.Add(new Image { Source = bgImg, Stretch = Stretch.Fill });
+                var background = new Image
+                {
+                    Source = bgImg,
+                    Stretch = Stretch.Fill,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                RenderOptions.SetBitmapScalingMode(background, BitmapScalingMode.HighQuality);
+                stage.Children.Add(background);
             }
             else
             {
                 stage.Background = UiKit.DimBackground();
             }
 
+            // Keep the foreground artwork inside the image and add only the working menu buttons.
             var buttonPanel = new StackPanel
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 0, 22)
+                Margin = new Thickness(0, 0, 0, 16)
             };
 
             var btnPlay = UiKit.MakeButton("▶  BẮT ĐẦU CHƠI", (_, _) => PlayClicked?.Invoke(), new Thickness(0, 0, 0, 10), isPrimary: true);
-            btnPlay.Width = 250;
-            btnPlay.Height = 46;
+            btnPlay.Width = 276;
+            btnPlay.Height = 48;
             buttonPanel.Children.Add(btnPlay);
 
             var btnExit = UiKit.MakeButton("✕  THOÁT GAME", (_, _) => Application.Current.Shutdown(), new Thickness(0), isPrimary: false);
-            btnExit.Width = 250;
-            btnExit.Height = 40;
+            btnExit.Width = 276;
+            btnExit.Height = 44;
             buttonPanel.Children.Add(btnExit);
 
             stage.Children.Add(buttonPanel);
-
             Content = new Viewbox { Stretch = Stretch.Uniform, Child = stage };
         }
 
@@ -381,8 +389,8 @@ namespace BleachVsNarutoMini.UI
                 Attack = 4,
                 Speed = 4,
                 Defense = 4,
-                Special = "RASENGAN (↓→ + J)",
-                Ultimate = "ODAMA RASENGAN (↓→ + K)",
+                Special = "CỬU VĨ CHƯỞNG (S + U)",
+                Ultimate = "RASENGAN (I) / VĨ THÚ NGỌC (W + I)",
                 Description = "Jinchuriki Cửu Vĩ với tốc độ áp sát dồn dập và sát thương cận chiến bùng nổ."
             },
             new CharacterInfo
@@ -395,8 +403,8 @@ namespace BleachVsNarutoMini.UI
                 Attack = 4,
                 Speed = 4,
                 Defense = 4,
-                Special = "CHIDORI (↓→ + J)",
-                Ultimate = "KIRIN / SUSANOO (↓→ + K)",
+                Special = "HỎA ĐỘN (S + U) / LIÊN HOÀN (S + I)",
+                Ultimate = "CHIDORI (I) / ẤN CHÚ (W + I)",
                 Description = "Tộc nhân Uchiha sở hữu nhãn thuật Sharingan sắc bén cùng lôi thuật chớp nhoáng."
             }
         };
