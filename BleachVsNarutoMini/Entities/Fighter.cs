@@ -47,8 +47,8 @@ namespace BleachVsNarutoMini.Entities
         // Cửa sổ 1s cho phép né/đỡ khi đối phương mở chiêu lớn; tốc biến O/6 vẫn khóa ngay lập tức.
         private const double OpponentSkillReactionWindow = 1.0;
 
-        // [Phát thêm] Thông số thanh Chống đỡ (Guard) - Tăng nhẹ lên 55 điểm
-        private const double MaxGuardValue = 55;             // Sức chịu đựng tối đa của thanh chống đỡ (55 điểm)
+        // Tăng nhẹ sức chịu đòn khi thủ: Guard tối đa 60 điểm.
+        private const double MaxGuardValue = 60;
         private const double GuardRegenPerSec = 14;          // Tốc độ hồi thanh chống đỡ mỗi giây khi không giữ nút đỡ
         private const double GuardRegenDelay = 0.75;         // Thời gian chờ sau khi đỡ đòn mới bắt đầu hồi lại (giây)
         private const double GuardVisibleDuration = 1.5;     // Thời gian thanh chống đỡ hiện lên sau khi đỡ trúng đòn (giây)

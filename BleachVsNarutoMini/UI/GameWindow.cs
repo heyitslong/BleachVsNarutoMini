@@ -547,7 +547,7 @@ namespace BleachVsNarutoMini.UI
             Hud.SetMatchScore(_p1Wins, _p2Wins, _currentRound);
             UpdateHud(p1Health, p2Health, _maxHealth);
             UpdateChakra(200, 200, 200);                                          // [MỚI] [Phát thêm] Đồng bộ mức Chakra khởi điểm 200
-            UpdateGuard(55, 55, 55); // [Phát thêm] Khởi tạo thanh chống đỡ đầy 55/55
+            UpdateGuard(60, 60, 60); // Khởi tạo thanh chống đỡ đầy 60/60
 
             // [MỚI] Đặt lại đồng hồ và HUD cho trận mới
             _shownHp1 = -1;
@@ -725,7 +725,7 @@ namespace BleachVsNarutoMini.UI
             Hud.SetChakra(p1Chakra, p2Chakra, maxChakra);
         }
         // [Phát thêm] Cập nhật thanh chống đỡ
-        public void UpdateGuard(double p1Guard, double p2Guard, double maxGuard = 55, bool showP1 = false, bool showP2 = false)
+        public void UpdateGuard(double p1Guard, double p2Guard, double maxGuard = 60, bool showP1 = false, bool showP2 = false)
         {
             Hud.SetGuard(p1Guard, p2Guard, maxGuard, showP1, showP2);
         }

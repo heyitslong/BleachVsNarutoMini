@@ -170,8 +170,8 @@ namespace BleachVsNarutoMini.UI
             _bar = new ProgressBar
             {
                 Minimum = 0,
-                Maximum = 55, 
-                Value = 55,   
+                Maximum = 60,
+                Value = 60,
                 Background = new SolidColorBrush(Color.FromArgb(0x55, 0x11, 0x11, 0x11)),
                 Foreground = new SolidColorBrush(Color.FromArgb(0xC0, 0xD7, 0xCC, 0xC8)),
                 BorderThickness = new Thickness(0),
@@ -374,7 +374,7 @@ namespace BleachVsNarutoMini.UI
             _p2Chakra.SetValue(p2Chakra, maxChakra);
         }
 
-        public void SetGuard(double p1Guard, double p2Guard, double maxGuard = 55, bool showP1 = false, bool showP2 = false)
+        public void SetGuard(double p1Guard, double p2Guard, double maxGuard = 60, bool showP1 = false, bool showP2 = false)
         {
             _p1Guard.Visibility = showP1 ? Visibility.Visible : Visibility.Hidden;
             _p2Guard.Visibility = showP2 ? Visibility.Visible : Visibility.Hidden;
