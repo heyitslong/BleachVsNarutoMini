@@ -10,8 +10,8 @@ namespace BleachVsNarutoMini.Entities
         private readonly int _start;
         private readonly int _totalFrames;
         private readonly double _frameTime;
-        private readonly double _width;
-        private readonly double _height;
+        private double _width;
+        private double _height;
         private readonly bool _isCenterY;
         private readonly double _groundOffsetY;
         private readonly Fighter? _followOwner;
@@ -109,11 +109,26 @@ namespace BleachVsNarutoMini.Entities
                 Sprite.Source = ImageCache.Get($"{_prefix}{_start + _frame}.png");
             }
         }
-
+        // [THÊM MỚI] Cập nhật trực tiếp kích thước và vị trí trên 1 Sprite duy nhất
+        public void UpdateTransform(double centerX, double targetY, double width, double height, bool facingRight)
+        {
+            _width = width;
+            _height = height;
+            Sprite.Width = width;
+            Sprite.Height = height;
+            _flip.ScaleX = facingRight ? 1 : -1;
+            SetPosition(centerX, targetY);
+        }
+        // [THÊM MỚI] Kết thúc hiệu ứng để GameWindow dọn khỏi Canvas
+        public void Finish()
+        {
+            IsFinished = true;
+        }
         private void SetPosition(double centerX, double targetY)
         {
             Canvas.SetLeft(Sprite, centerX - _width / 2);
             Canvas.SetTop(Sprite, _isCenterY ? (targetY - _height / 2) : (targetY - _height + _groundOffsetY));
         }
+
     }
 }

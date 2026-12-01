@@ -103,11 +103,15 @@ namespace BleachVsNarutoMini.Entities
         {
             _narutoElapsedSeconds += dt;
 
-            // [Phát thêm] Đồng bộ trạng thái khóa bàn phím 0.3s trước khi xử lý chiêu S + U
+            // Đồng bộ trạng thái khóa input trước khi xử lý chiêu S + U.
             SyncOpponentSkillInputLock(dt);
 
             if (BeastSkill.IsActive)
+            {
+                BeastSkill.Update(dt, Opponent);
+                Draw();
                 return;
+            }
 
             if (!IsKeyboardLocked && BeastSkill.TryTriggerFromInput(BlockKey, ThrowKey, FacingRight, _narutoElapsedSeconds))
                 return;

@@ -269,7 +269,7 @@ namespace BleachVsNarutoMini.UI
                 ClipToBounds = true
             };
 
-            var bgImg = MenuKit.LoadImage("map/title_screen_bg.png");
+            var bgImg = MenuKit.LoadImage("map/animatch_title_bg.png");
             if (bgImg != null)
             {
                 stage.Children.Add(new Image { Source = bgImg, Stretch = Stretch.Fill });
@@ -278,6 +278,19 @@ namespace BleachVsNarutoMini.UI
             {
                 stage.Background = UiKit.DimBackground();
             }
+
+            var gameTitle = MenuKit.MakeOutlinedText(
+                "ANIMATCH",
+                54,
+                new LinearGradientBrush(
+                    Color.FromRgb(0xFF, 0xF2, 0xC4),
+                    Color.FromRgb(0xFF, 0xA7, 0x36),
+                    new Point(0, 0), new Point(0, 1)),
+                Brushes.Black,
+                -5);
+            gameTitle.VerticalAlignment = VerticalAlignment.Top;
+            gameTitle.Margin = new Thickness(0, 24, 0, 0);
+            stage.Children.Add(gameTitle);
 
             var buttonPanel = new StackPanel
             {
@@ -381,8 +394,8 @@ namespace BleachVsNarutoMini.UI
                 Attack = 4,
                 Speed = 4,
                 Defense = 4,
-                Special = "RASENGAN (↓→ + J)",
-                Ultimate = "ODAMA RASENGAN (↓→ + K)",
+                Special = "CỬU VĨ CHƯỞNG (S + U)",
+                Ultimate = "RASENGAN (I) / VĨ THÚ NGỌC (W + I)",
                 Description = "Jinchuriki Cửu Vĩ với tốc độ áp sát dồn dập và sát thương cận chiến bùng nổ."
             },
             new CharacterInfo
@@ -395,8 +408,8 @@ namespace BleachVsNarutoMini.UI
                 Attack = 4,
                 Speed = 4,
                 Defense = 4,
-                Special = "CHIDORI (↓→ + J)",
-                Ultimate = "KIRIN / SUSANOO (↓→ + K)",
+                Special = "HỎA ĐỘN (S + U) / LIÊN HOÀN (S + I)",
+                Ultimate = "CHIDORI (I) / ẤN CHÚ (W + I)",
                 Description = "Tộc nhân Uchiha sở hữu nhãn thuật Sharingan sắc bén cùng lôi thuật chớp nhoáng."
             }
         };

@@ -112,13 +112,14 @@ namespace BleachVsNarutoMini.Entities
 
         public override void UpdateLogic(double dt)
         {
-            // [Phát thêm] Đồng bộ cửa sổ khóa bàn phím 0.3s trước khi xử lý chiêu W + I
+            // Đồng bộ cửa sổ phản ứng trước khi xử lý chiêu W + I.
             SyncOpponentSkillInputLock(dt);
 
             // Ưu tiên kiểm tra và chạy chiêu W + I trước để không bị base.UpdateLogic nuốt phím I thành Chidori
             TransformSkill.TryTriggerFromInput(UpKey, UltKey, UltAltKey);
             if (TransformSkill.IsActive)
             {
+                TickPassiveTimers(dt);
                 TransformSkill.UpdateFromOwner(dt, Opponent);
                 return;
             }
