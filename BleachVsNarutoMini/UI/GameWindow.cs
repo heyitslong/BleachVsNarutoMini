@@ -48,6 +48,9 @@ namespace BleachVsNarutoMini.UI
         private readonly ContentControl _screenHost;
         private readonly Border _roundAnnouncement;
         private readonly TextBlock _roundAnnouncementText;
+        private readonly Grid _koOverlay;
+        private readonly Rectangle _koFlash;
+        private readonly TextBlock _koText;
         private DispatcherTimer _demoTimer;
         private double _maxHealth = 300;
 
@@ -77,6 +80,21 @@ namespace BleachVsNarutoMini.UI
         private double _roundEndDelayTimer = 0;
         private string? _pendingWinnerName;
         private int _pendingWinnerIndex;
+        private RoundEndPhase _roundEndPhase = RoundEndPhase.None;
+        private Entities.Fighter? _koFocusTarget;
+        // Khoảng 0.4s để camera áp sát, sau đó giữ cận cảnh khoảng 1s.
+        private const double KnockoutCloseupDuration = 1.4;
+        private const double KnockoutZoomOutDuration = 0.45;
+        private const double PostKnockoutActionDuration = 2.0;
+
+        private enum RoundEndPhase
+        {
+            None,
+            KnockoutCloseup,
+            ZoomOut,
+            Aftermath,
+            WinnerAnnouncement
+        }
 
         private bool _p1WasPerformingMajorSkill;
         private bool _p2WasPerformingMajorSkill;
@@ -197,8 +215,42 @@ namespace BleachVsNarutoMini.UI
                 }
             };
 
+            _koFlash = new Rectangle
+            {
+                Fill = new SolidColorBrush(Color.FromRgb(150, 18, 28)),
+                Opacity = 0,
+                IsHitTestVisible = false
+            };
+            _koText = new TextBlock
+            {
+                Text = "K.O.",
+                FontSize = 108,
+                FontWeight = FontWeights.Black,
+                Foreground = new SolidColorBrush(Color.FromRgb(255, 225, 115)),
+                TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Opacity = 0,
+                Effect = new System.Windows.Media.Effects.DropShadowEffect
+                {
+                    Color = Colors.Black,
+                    BlurRadius = 22,
+                    ShadowDepth = 5,
+                    Opacity = 0.9
+                },
+                IsHitTestVisible = false
+            };
+            _koOverlay = new Grid
+            {
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            _koOverlay.Children.Add(_koFlash);
+            _koOverlay.Children.Add(_koText);
+
             root.Children.Add(_cameraLayer);
             root.Children.Add(Hud);
+            root.Children.Add(_koOverlay);
             root.Children.Add(_roundAnnouncement);
             root.Children.Add(_screenHost);
 
@@ -279,7 +331,13 @@ namespace BleachVsNarutoMini.UI
             double midY = Math.Min(500.0, (p1CenterY + p2CenterY) / 2.0 + 35.0);
 
             // Trong cửa sổ phản ứng, đưa camera vào nhân vật vừa mở chiêu.
-            if (_skillFocusTimer > 0 && _skillFocusOwner != null && !_skillFocusOwner.IsDead)
+            if (_roundEndPhase == RoundEndPhase.KnockoutCloseup && _koFocusTarget != null)
+            {
+                targetZoom = Math.Max(targetZoom, 2.2);
+                midX = _koFocusTarget.X + _koFocusTarget.Width / 2.0;
+                midY = _koFocusTarget.Y + _koFocusTarget.Height / 2.0;
+            }
+            else if (_skillFocusTimer > 0 && _skillFocusOwner != null && !_skillFocusOwner.IsDead)
             {
                 targetZoom = Math.Max(targetZoom, 1.8);
                 midX = _skillFocusOwner.X + _skillFocusOwner.Width / 2.0;
@@ -375,13 +433,66 @@ namespace BleachVsNarutoMini.UI
             // Tạm dừng trận đấu trong lúc hiện thông báo kết quả hiệp.
             if (_isRoundEnding)
             {
+                if (_roundEndPhase == RoundEndPhase.KnockoutCloseup)
+                {
+                    UpdateCamera(dt);
+                    _roundEndDelayTimer -= dt;
+                    double fade = Math.Clamp(_roundEndDelayTimer / KnockoutCloseupDuration, 0, 1);
+                    _koFlash.Opacity = 0.28 * fade;
+                    _koText.Opacity = Math.Min(1, (KnockoutCloseupDuration - _roundEndDelayTimer) * 4);
+                    if (_roundEndDelayTimer <= 0)
+                    {
+                        _roundEndPhase = RoundEndPhase.ZoomOut;
+                        _roundEndDelayTimer = KnockoutZoomOutDuration;
+                    }
+                    return;
+                }
+
+                if (_roundEndPhase == RoundEndPhase.ZoomOut)
+                {
+                    UpdateCamera(dt);
+                    _roundEndDelayTimer -= dt;
+                    if (_roundEndDelayTimer <= 0)
+                    {
+                        _roundEndPhase = RoundEndPhase.Aftermath;
+                        _roundEndDelayTimer = PostKnockoutActionDuration;
+                        _isRoundEnding = false;
+                        Engine.InputManager.SetInputSuppressed(true);
+                        _koOverlay.Visibility = Visibility.Collapsed;
+                    }
+                    return;
+                }
+
+                if (_roundEndPhase == RoundEndPhase.WinnerAnnouncement)
+                {
+                    _roundEndDelayTimer -= dt;
+                    if (_roundEndDelayTimer <= 0)
+                    {
+                        _isRoundEnding = false;
+                        _roundEndPhase = RoundEndPhase.None;
+                        Engine.InputManager.SetInputSuppressed(false);
+                        Engine.InputManager.Clear();
+                        HandleRoundEnd(_pendingWinnerName, _pendingWinnerIndex);
+                    }
+                    return;
+                }
+            }
+
+            if (_roundEndPhase == RoundEndPhase.Aftermath)
+            {
                 _roundEndDelayTimer -= dt;
                 if (_roundEndDelayTimer <= 0)
                 {
-                    _isRoundEnding = false;
-                    HandleRoundEnd(_pendingWinnerName, _pendingWinnerIndex);
+                    _roundEndPhase = RoundEndPhase.WinnerAnnouncement;
+                    _isRoundEnding = true;
+                    _roundEndDelayTimer = 2.5;
+                    _koFocusTarget = null;
+                    _roundAnnouncementText.Text = _pendingWinnerName == null
+                        ? $"ROUND {_currentRound} — HÒA!"
+                        : $"ROUND {_currentRound} — {_pendingWinnerName} THẮNG!";
+                    _roundAnnouncement.Visibility = Visibility.Visible;
+                    return;
                 }
-                return;
             }
 
             player1.UpdateLogic(dt);
@@ -481,11 +592,15 @@ namespace BleachVsNarutoMini.UI
         public void ShowMenu()
         {
             _roundAnnouncement.Visibility = Visibility.Collapsed;
+            _koOverlay.Visibility = Visibility.Collapsed;
             StopDemo();
             StopLoop();
             ResetCamera();
             _isRoundEnding = false;
             _roundEndDelayTimer = 0;
+            _roundEndPhase = RoundEndPhase.None;
+            _koFocusTarget = null;
+            BleachVsNarutoMini.Engine.InputManager.SetInputSuppressed(false);
             BleachVsNarutoMini.Engine.InputManager.Clear();
             Hud.Visibility = Visibility.Collapsed;
             GameCanvas.Children.Clear();
@@ -527,8 +642,10 @@ namespace BleachVsNarutoMini.UI
         public void StartGame()
         {
             _roundAnnouncement.Visibility = Visibility.Collapsed;
+            _koOverlay.Visibility = Visibility.Collapsed;
             StopDemo();
             ResetCamera();
+            BleachVsNarutoMini.Engine.InputManager.SetInputSuppressed(false);
             BleachVsNarutoMini.Engine.InputManager.Clear();
             _screenHost.Content = null;
             GameCanvas.Children.Clear();
@@ -558,6 +675,8 @@ namespace BleachVsNarutoMini.UI
             _shownGuard2 = -1;
             _isRoundEnding = false;
             _roundEndDelayTimer = 0;
+            _roundEndPhase = RoundEndPhase.None;
+            _koFocusTarget = null;
             _timeLeft = MatchSeconds;
             _shownTime = MatchSeconds;
             if (MatchSeconds > 0) Hud.SetTime(MatchSeconds);
@@ -641,16 +760,32 @@ namespace BleachVsNarutoMini.UI
 
         private void BeginRoundEnd(string? winnerName, int winnerIndex)
         {
+            if (_roundEndPhase != RoundEndPhase.None) return;
+
             _isRoundEnding = true;
-            _roundEndDelayTimer = 2.5;
             _pendingWinnerName = winnerName;
             _pendingWinnerIndex = winnerIndex;
 
-            _roundAnnouncementText.Text = winnerName == null
-                ? $"ROUND {_currentRound} — HÒA!"
-                : $"ROUND {_currentRound} — {winnerName} THẮNG!";
-
-            _roundAnnouncement.Visibility = Visibility.Visible;
+            _koFocusTarget = player1.IsDead ? player1 : player2.IsDead ? player2 : null;
+            if (_koFocusTarget != null)
+            {
+                _roundEndPhase = RoundEndPhase.KnockoutCloseup;
+                _roundEndDelayTimer = KnockoutCloseupDuration;
+                _koFlash.Opacity = 0.28;
+                _koText.Opacity = 0;
+                _koOverlay.Visibility = Visibility.Visible;
+                _roundAnnouncement.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                // Hết giờ thì không phát hiệu ứng K.O.; hiện thông báo kết quả như trước.
+                _roundEndPhase = RoundEndPhase.WinnerAnnouncement;
+                _roundEndDelayTimer = 2.5;
+                _roundAnnouncementText.Text = winnerName == null
+                    ? $"ROUND {_currentRound} — HÒA!"
+                    : $"ROUND {_currentRound} — {winnerName} THẮNG!";
+                _roundAnnouncement.Visibility = Visibility.Visible;
+            }
         }
 
         // Xử lý kết thúc từng hiệp theo luật BO3 (ai chạm 2 trận thắng trước thì thắng chung cuộc)
