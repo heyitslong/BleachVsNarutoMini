@@ -1,4 +1,4 @@
-
+﻿
 ===== FILE: C:\codeKhoQua\BleachVsNarutoMini\BleachVsNarutoMini\App.xaml =====
 
 <Application x:Class="BleachVsNarutoMini.App"
@@ -310,9 +310,9 @@ namespace BleachVsNarutoMini.Entities
     }
 }
 
-===== FILE: C:\codeKhoQua\BleachVsNarutoMini\BleachVsNarutoMini\Entities\Fighter.cs =====
-
-using System;
+===== FILE: C:\codeKhoQua\BleachVsNarutoMini\BleachVsNarutoMini\Entities\Fighter.cs =====
+
+﻿using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -608,7 +608,7 @@ namespace BleachVsNarutoMini.Entities
         private double BodyW => Width * _cfg.BodyWidthRatio;
         private double BodyOffsetX => (Width - BodyW) / 2;
         private double BodyX => X + BodyOffsetX;
-        private double BodyTop => Y + 18;
+        private double BodyTop => FeetY - _cfg.BodyHeight;
         private double FeetY => Y + Height - _cfg.FootPadding;
         private double BodyH => Math.Max(20, FeetY - BodyTop);
         public Rect Bounds => new(BodyX, BodyTop, BodyW, BodyH);
@@ -3666,9 +3666,8 @@ namespace BleachVsNarutoMini.Entities
             }
         }
     }
-}
-
-
+}
+
 ===== FILE: C:\codeKhoQua\BleachVsNarutoMini\BleachVsNarutoMini\Entities\FighterConfig.cs =====
 
 using System;
@@ -3741,6 +3740,7 @@ namespace BleachVsNarutoMini.Entities
         public double GroundBottom { get; init; } = 620;
         public bool StartFacingRight { get; init; } = true;
         public double FootPadding { get; init; } = 15;
+        public double BodyHeight { get; init; } = 90;
         public double KnockdownFootPadding { get; init; } = 32; // [Phát thêm] Độ hạ thấp khung hình khi nhân vật nằm ngã/gục
 
         // Sát thương và tầm đánh
@@ -3966,12 +3966,13 @@ namespace BleachVsNarutoMini.Entities
             UltimateDashSpeed = 950,
             UltimateDashDistance = 420,
 
-            Width = 85,
-            Height = 94,
-            BodyWidthRatio = 0.5,
-            AttackReach = 22,
+            Width = 180,
+            Height = 180,
+            BodyWidthRatio = 0.28,
+            BodyHeight = 90,
+            AttackReach = 26,
             GroundBottom = 565,
-            FootPadding = 3,
+            FootPadding = 0,
             StartFacingRight = true
         };
 
@@ -4190,12 +4191,13 @@ namespace BleachVsNarutoMini.Entities
             UltimateDashSpeed = 1150,
             UltimateDashDistance = 460,
 
-            Width = 87,
-            Height = 94,
-            BodyWidthRatio = 0.5,
-            AttackReach = 22,
+            Width = 180,
+            Height = 180,
+            BodyWidthRatio = 0.28,
+            BodyHeight = 90,
+            AttackReach = 26,
             GroundBottom = 565,
-            FootPadding = 7.3,
+            FootPadding = 0,
             StartFacingRight = false
         };
 
@@ -5065,6 +5067,9 @@ namespace BleachVsNarutoMini.Entities
         private const double BeastSpriteScale = 1.95;       // Phóng to đồng đều Cửu Vĩ, giữ nguyên tỉ lệ không méo
         private const double MuzzleSpriteScale = 1.85;      // Phóng to đồng đều hiệu ứng đầu nòng 43..45
         private const double MuzzleGapFromBeast = 14.0;     // Khoảng cách giữa Naruto (41-42) và hiệu ứng (43-45)
+        private const double SmallBeamVerticalOffset = 25.0; // Giữ tâm tia nhỏ thẳng với frame 45 sau khi cắt vùng trong suốt
+        private const double SmallBeamHeight = 64.0;        // Tia nhỏ dày và dễ thấy hơn
+        private const int SmallBeamSourceCropHeight = 32;   // Bỏ bớt padding trong suốt quanh dải tia 46..51
         private const double SmallBeamOverlapRatio = 0.48;  // Độ lồng sâu của tia 46..51 vào trong frame 45 để che phần đuôi chuyển động
         private const double SmallBeamDuration = 1.10;      // Thời gian bắn tia nhỏ (46..51)
         private const double WaitBeforeBigDuration = 0.45;  // Thời gian chờ giữa tia nhỏ và chưởng lớn
@@ -5460,13 +5465,20 @@ namespace BleachVsNarutoMini.Entities
                 beamWidth = Math.Max(40, endX);
             }
 
-            finalHeight = 44;
-            topY = layout.MouthCenterY - finalHeight / 2.0;
+            finalHeight = SmallBeamHeight;
+            topY = layout.MouthCenterY - finalHeight / 2.0 + SmallBeamVerticalOffset;
         }
 
         private void ShowSmallBeamFrame(int frame, BeamAnchorLayout layout)
         {
-            _beamSprite.Source = ImageCache.Get($"{_cfg.BeastPrefix}{frame}.png");
+            BitmapSource beamFrame = ImageCache.Get($"{_cfg.BeastPrefix}{frame}.png");
+            int cropHeight = Math.Min(SmallBeamSourceCropHeight, beamFrame.PixelHeight);
+            int cropTop = beamFrame.PixelHeight - cropHeight;
+            var croppedBeam = new CroppedBitmap(
+                beamFrame,
+                new Int32Rect(0, cropTop, beamFrame.PixelWidth, cropHeight));
+            if (croppedBeam.CanFreeze) croppedBeam.Freeze();
+            _beamSprite.Source = croppedBeam;
 
             GetSmallBeamRect(layout, out double startX, out double beamWidth, out double finalHeight, out double topY);
 
@@ -5617,6 +5629,7 @@ namespace BleachVsNarutoMini.Entities
         }
     }
 }
+
 
 ===== FILE: C:\codeKhoQua\BleachVsNarutoMini\BleachVsNarutoMini\MainWindow.xaml =====
 
@@ -8391,8 +8404,8 @@ namespace BleachVsNarutoMini.UI
             // Hình nhân vật đứng giữa phần trên thẻ
             poseImg = new Image
             {
-                Width = 108,
-                Height = 108,
+                Width = 200,
+                Height = 200,
                 Stretch = Stretch.Uniform,
                 Margin = new Thickness(0, 2, 0, 6),
                 HorizontalAlignment = HorizontalAlignment.Center,

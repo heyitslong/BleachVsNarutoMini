@@ -50,6 +50,9 @@ namespace BleachVsNarutoMini.Entities
         private const double BeastSpriteScale = 1.95;       // Phóng to đồng đều Cửu Vĩ, giữ nguyên tỉ lệ không méo
         private const double MuzzleSpriteScale = 1.85;      // Phóng to đồng đều hiệu ứng đầu nòng 43..45
         private const double MuzzleGapFromBeast = 14.0;     // Khoảng cách giữa Naruto (41-42) và hiệu ứng (43-45)
+        private const double SmallBeamVerticalOffset = 25.0; // Giữ tâm tia nhỏ thẳng với frame 45 sau khi cắt vùng trong suốt
+        private const double SmallBeamHeight = 64.0;        // Tia nhỏ dày và dễ thấy hơn
+        private const int SmallBeamSourceCropHeight = 32;   // Bỏ bớt padding trong suốt quanh dải tia 46..51
         private const double SmallBeamOverlapRatio = 0.48;  // Độ lồng sâu của tia 46..51 vào trong frame 45 để che phần đuôi chuyển động
         private const double SmallBeamDuration = 1.10;      // Thời gian bắn tia nhỏ (46..51)
         private const double WaitBeforeBigDuration = 0.45;  // Thời gian chờ giữa tia nhỏ và chưởng lớn
@@ -445,13 +448,20 @@ namespace BleachVsNarutoMini.Entities
                 beamWidth = Math.Max(40, endX);
             }
 
-            finalHeight = 44;
-            topY = layout.MouthCenterY - finalHeight / 2.0;
+            finalHeight = SmallBeamHeight;
+            topY = layout.MouthCenterY - finalHeight / 2.0 + SmallBeamVerticalOffset;
         }
 
         private void ShowSmallBeamFrame(int frame, BeamAnchorLayout layout)
         {
-            _beamSprite.Source = ImageCache.Get($"{_cfg.BeastPrefix}{frame}.png");
+            BitmapSource beamFrame = ImageCache.Get($"{_cfg.BeastPrefix}{frame}.png");
+            int cropHeight = Math.Min(SmallBeamSourceCropHeight, beamFrame.PixelHeight);
+            int cropTop = beamFrame.PixelHeight - cropHeight;
+            var croppedBeam = new CroppedBitmap(
+                beamFrame,
+                new Int32Rect(0, cropTop, beamFrame.PixelWidth, cropHeight));
+            if (croppedBeam.CanFreeze) croppedBeam.Freeze();
+            _beamSprite.Source = croppedBeam;
 
             GetSmallBeamRect(layout, out double startX, out double beamWidth, out double finalHeight, out double topY);
 
