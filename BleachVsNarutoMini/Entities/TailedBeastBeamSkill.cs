@@ -23,7 +23,6 @@ namespace BleachVsNarutoMini.Entities
 
     public class TailedBeastBeamSkill
     {
-        // 1. Khai báo thêm biến ở đầu class TailedBeastBeamSkill:
         private double _lastTriggerTime = -999;
         private readonly Naruto _owner;
         private readonly FighterConfig _cfg;
@@ -48,9 +47,13 @@ namespace BleachVsNarutoMini.Entities
 
         // Thông số tỉ lệ & thời gian (Tổng thời gian chưởng = 1.10 + 0.45 + 2.45 = 4.0s)
         private const double BeastSpriteScale = 1.95;       // Phóng to đồng đều Cửu Vĩ, giữ nguyên tỉ lệ không méo
-        private const double MuzzleSpriteScale = 1.85;      // Phóng to đồng đều hiệu ứng đầu nòng 43..45
-        private const double MuzzleGapFromBeast = 14.0;     // Khoảng cách giữa Naruto (41-42) và hiệu ứng (43-45)
-        private const double SmallBeamOverlapRatio = 0.48;  // Độ lồng sâu của tia 46..51 vào trong frame 45 để che phần đuôi chuyển động
+        private const double MuzzleSpriteScale = 2.00;      // Phóng to đồng đều khối năng lượng đầu nòng 43..45
+        private const double MuzzleGapFromBeast = 6.0;      // Khoảng cách từ mồm Cửu Vĩ tới khối năng lượng trước mặt
+        private const double MouthHeightRatio = 0.50;       // Tâm dọc của mồm Cửu Vĩ (cho tia 2 không có cầu)
+        private const double SmallBeamOverlapRatio = 0.35;  // Lồng tia bé vào giữa khối năng lượng
+        private const double SmallBeamHeight = 120.0;       // Tia 1 (tia bé): vừa đủ, không quá to
+        private const double BigBeamStartHeight = 200.0;    // Tia 2 (tia lớn, không cầu): mở đầu to rõ
+        private const double BigBeamMaxHeight = 310.0;      // Tia 2 (tia lớn, không cầu): to bự lên
         private const double SmallBeamDuration = 1.10;      // Thời gian bắn tia nhỏ (46..51)
         private const double WaitBeforeBigDuration = 0.45;  // Thời gian chờ giữa tia nhỏ và chưởng lớn
         private const double BigBeamDuration = 2.45;        // Thời gian phóng chưởng cuối siêu to (52..60)
@@ -101,7 +104,6 @@ namespace BleachVsNarutoMini.Entities
         {
             if (totalSeconds - _lastTriggerTime < _cfg.BeastBeamCooldown)
                 return false;
-            // [Phát thêm] Bị khóa bàn phím sau 0.3s khi đối phương dùng I, S + U, W + I thì không được kích hoạt S + U
             if (_owner.IsKeyboardLocked)
             {
                 _lastSTime = -10;
@@ -307,6 +309,7 @@ namespace BleachVsNarutoMini.Entities
 
                 case BeastSkillPhase.WaitBeforeBigBeam:
                     {
+                        // Tắt khối năng lượng đầu nòng cho tia 2 không có cầu
                         _muzzleBurstSprite.Visibility = Visibility.Collapsed;
                         _beamSprite.Visibility = Visibility.Collapsed;
                         ShowBeastFrame(42, narutoBounds);
@@ -319,18 +322,19 @@ namespace BleachVsNarutoMini.Entities
                             _beamFrame = 52;
 
                             Rect beastRect = ShowBeastFrame(42, narutoBounds);
-                            double burstScale = 2.15;
-                            ShowBigBeamFrame(52, beastRect, burstScale);
-                            TryHitBigBeam(beastRect, ownerCenterX, target, burstScale);
+                            double burstHeight = BigBeamStartHeight;
+                            ShowBigBeamFrame(52, beastRect, burstHeight);
+                            TryHitBigBeam(beastRect, ownerCenterX, target, burstHeight);
                         }
                         break;
                     }
 
                 case BeastSkillPhase.BeamBurst52To60:
                     {
+                        _muzzleBurstSprite.Visibility = Visibility.Collapsed;
+
                         if (_phaseTimer >= BigBeamDuration)
                         {
-                            _muzzleBurstSprite.Visibility = Visibility.Collapsed;
                             _beamSprite.Visibility = Visibility.Collapsed;
                             ShowBeastFrame(42, narutoBounds);
                             Phase = BeastSkillPhase.Recovering;
@@ -347,11 +351,14 @@ namespace BleachVsNarutoMini.Entities
                             if (_beamFrame > 60) _beamFrame = 53;
                         }
 
-                        double burstScale = (_beamFrame == 52) ? 2.15 : 4.25;
+                        double growT = Math.Clamp(_phaseTimer / 0.25, 0.0, 1.0);
+                        double burstHeight = _beamFrame == 52
+                            ? BigBeamStartHeight
+                            : BigBeamStartHeight + growT * (BigBeamMaxHeight - BigBeamStartHeight);
 
                         Rect beastRect = ShowBeastFrame(42, narutoBounds);
-                        ShowBigBeamFrame(_beamFrame, beastRect, burstScale);
-                        TryHitBigBeam(beastRect, ownerCenterX, target, burstScale);
+                        ShowBigBeamFrame(_beamFrame, beastRect, burstHeight);
+                        TryHitBigBeam(beastRect, ownerCenterX, target, burstHeight);
                         break;
                     }
 
@@ -370,7 +377,13 @@ namespace BleachVsNarutoMini.Entities
             return true;
         }
 
-        private readonly record struct BeamAnchorLayout(double MuzzleLeft, double MuzzleRight, double MuzzleWidth, double MuzzleHeight, double MouthCenterY);
+        private readonly record struct BeamAnchorLayout(
+            double MuzzleLeft,
+            double MuzzleRight,
+            double MuzzleCenterX,
+            double MuzzleCenterY,
+            double MuzzleWidth,
+            double MuzzleHeight);
 
         private Rect ShowBeastFrame(int frame, Rect narutoBounds)
         {
@@ -416,37 +429,40 @@ namespace BleachVsNarutoMini.Entities
 
             ApplyFlip(_muzzleBurstSprite, _facingRight);
 
+            double mouthY = beastRect.Top + beastRect.Height * MouthHeightRatio;
             double muzzleLeft = _facingRight
-                ? beastRect.Right + MuzzleGapFromBeast
-                : beastRect.Left - MuzzleGapFromBeast - mw;
+                ? beastRect.Right - 14.0 + MuzzleGapFromBeast
+                : beastRect.Left + 14.0 - MuzzleGapFromBeast - mw;
 
-            double mouthCenterY = beastRect.Top + beastRect.Height * 0.48;
-            double muzzleTop = mouthCenterY - mh / 2.0;
+            double muzzleTop = mouthY - mh / 2.0;
+            double muzzleCenterX = muzzleLeft + mw / 2.0;
+            double muzzleCenterY = muzzleTop + mh / 2.0;
 
             Canvas.SetLeft(_muzzleBurstSprite, muzzleLeft);
             Canvas.SetTop(_muzzleBurstSprite, muzzleTop);
 
-            return new BeamAnchorLayout(muzzleLeft, muzzleLeft + mw, mw, mh, mouthCenterY);
+            return new BeamAnchorLayout(muzzleLeft, muzzleLeft + mw, muzzleCenterX, muzzleCenterY, mw, mh);
         }
 
+        // Tia bé nằm đúng chính giữa khối năng lượng/quả cầu
         private void GetSmallBeamRect(BeamAnchorLayout layout, out double startX, out double beamWidth, out double finalHeight, out double topY)
         {
-            double tuckInsideMuzzle = Math.Max(26.0, layout.MuzzleWidth * SmallBeamOverlapRatio);
+            double tuck = layout.MuzzleWidth * SmallBeamOverlapRatio;
 
             if (_facingRight)
             {
-                startX = layout.MuzzleRight - tuckInsideMuzzle;
+                startX = layout.MuzzleCenterX - tuck * 0.35;
                 beamWidth = Math.Max(40, _stageWidth - startX);
             }
             else
             {
-                double endX = layout.MuzzleLeft + tuckInsideMuzzle;
+                double endX = layout.MuzzleCenterX + tuck * 0.35;
                 startX = 0;
                 beamWidth = Math.Max(40, endX);
             }
 
-            finalHeight = 44;
-            topY = layout.MouthCenterY - finalHeight / 2.0;
+            finalHeight = SmallBeamHeight;
+            topY = layout.MuzzleCenterY - finalHeight / 2.0;
         }
 
         private void ShowSmallBeamFrame(int frame, BeamAnchorLayout layout)
@@ -464,33 +480,32 @@ namespace BleachVsNarutoMini.Entities
             Canvas.SetTop(_beamSprite, topY);
         }
 
-        private void GetBigBeamRect(Rect beastRect, double burstScale, out double startX, out double beamWidth, out double finalHeight, out double topY)
+        // Tia thứ hai không có cầu, nằm đúng chính giữa mồm Cửu Vĩ/Naruto
+        private void GetBigBeamRect(Rect beastRect, double beamHeight, out double startX, out double beamWidth, out double finalHeight, out double topY)
         {
+            double mouthCenterY = beastRect.Top + beastRect.Height * MouthHeightRatio;
+
             if (_facingRight)
             {
-                startX = beastRect.Right - 6;
+                startX = beastRect.Right - 14.0;
                 beamWidth = Math.Max(40, _stageWidth - startX);
             }
             else
             {
-                double endX = beastRect.Left + 6;
+                double endX = beastRect.Left + 14.0;
                 startX = 0;
                 beamWidth = Math.Max(40, endX);
             }
 
-            finalHeight = 46 * burstScale;
-            double mouthCenterY = beastRect.Top + beastRect.Height * 0.48;
+            finalHeight = beamHeight;
             topY = mouthCenterY - finalHeight / 2.0;
-
-            if (topY + finalHeight > _groundY + 10)
-                topY = _groundY + 10 - finalHeight;
         }
 
-        private void ShowBigBeamFrame(int frame, Rect beastRect, double burstScale)
+        private void ShowBigBeamFrame(int frame, Rect beastRect, double beamHeight)
         {
             _beamSprite.Source = ImageCache.Get($"{_cfg.BeastPrefix}{frame}.png");
 
-            GetBigBeamRect(beastRect, burstScale, out double startX, out double beamWidth, out double finalHeight, out double topY);
+            GetBigBeamRect(beastRect, beamHeight, out double startX, out double beamWidth, out double finalHeight, out double topY);
 
             _beamSprite.Width = beamWidth;
             _beamSprite.Height = finalHeight;
@@ -505,7 +520,6 @@ namespace BleachVsNarutoMini.Entities
         {
             if (target == null || target.IsDead || _smallBeamHit) return;
 
-            // Tính hitbox bao trùm từ tâm Naruto qua toàn bộ frame 45 (cả chiều rộng lẫn chiều cao) đến hết tia nhỏ
             double hitStartX;
             double hitWidth;
             if (_facingRight)
@@ -520,10 +534,10 @@ namespace BleachVsNarutoMini.Entities
                 hitWidth = Math.Max(40, hitEndX);
             }
 
-            double hitHeight = Math.Max(44, layout.MuzzleHeight);
-            double hitTopY = layout.MouthCenterY - hitHeight / 2.0;
+            double hitHeight = Math.Max(SmallBeamHeight, layout.MuzzleHeight);
+            double hitTopY = layout.MuzzleCenterY - hitHeight / 2.0;
             Rect hitRect = new(hitStartX, hitTopY, hitWidth, hitHeight);
-            // 2. Trong TryHitSmallBeam (đẩy lùi ngay khi dính frame 45 / tia nhỏ):
+
             if (hitRect.IntersectsWith(target.Bounds))
             {
                 _smallBeamHit = true;
@@ -540,11 +554,11 @@ namespace BleachVsNarutoMini.Entities
             }
         }
 
-        private void TryHitBigBeam(Rect beastRect, double ownerCenterX, Fighter? target, double burstScale)
+        private void TryHitBigBeam(Rect beastRect, double ownerCenterX, Fighter? target, double beamHeight)
         {
             if (target == null || target.IsDead || _bigBeamHit) return;
 
-            GetBigBeamRect(beastRect, burstScale, out double startX, out double beamWidth, out double finalHeight, out double topY);
+            GetBigBeamRect(beastRect, beamHeight, out double startX, out double beamWidth, out double finalHeight, out double topY);
 
             double hitStartX;
             double hitWidth;
@@ -562,7 +576,6 @@ namespace BleachVsNarutoMini.Entities
 
             Rect hitRect = new(hitStartX, topY, hitWidth, finalHeight);
 
-            // 3. Trong TryHitBigBeam (thổi bay lùi xa hơn khi kết thúc chưởng lớn):
             if (hitRect.IntersectsWith(target.Bounds))
             {
                 _bigBeamHit = true;

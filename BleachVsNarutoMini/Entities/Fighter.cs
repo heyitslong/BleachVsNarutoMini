@@ -17,7 +17,7 @@ namespace BleachVsNarutoMini.Entities
         // [Phát thêm] Thông số Đánh thường (Attack) chia 4 đợt combo
         private const double AttackCooldown = 0.17;          // Thời gian chờ sau khi tung đòn hất tung kết thúc chuỗi combo (giây)
         private const double AttackComboResetTime = 0.25;    // Thời gian giữ chuỗi combo giữa 2 lần bấm J (0.25 giây)
-        private const double AttackStepDistance = 2;         // Độ nhúc nhích tiến lên phía trước ở mỗi tư thế đánh (pixel)
+        private const double AttackStepDistance = 2;         // Giảm bước nhúc nhích khi đánh để không rê về phía trước quá nhiều
 
         // [Phát thêm] Thông số Lướt (Dash)
         private const double DashSpeed = 1100;
@@ -90,11 +90,9 @@ namespace BleachVsNarutoMini.Entities
         private const double SasukeFireMaxHeight = 265;      // Chiều cao cực đại của luồng lửa Hỏa Độn
 
         // [Phát thêm] Thông số chiêu liên hoàn trên không S + I của Naruto (Special2 - 15 frames)
-        private const double Sp2ChaseUpVelocity = -1160;     // Vận tốc nhảy đuổi theo đối thủ (nhanh hơn LaunchUpVelocity)
-        private const double Sp2ExtraRiseDistance = 55;      // Đoạn bay vọt lên cao thêm sau khi ngang độ cao đối thủ (pixel)
+        private const double Sp2ChaseUpVelocity = -1140;     // Vận tốc nhảy đuổi theo đối thủ
+        private const double Sp2ExtraRiseDistance = 42;      // Đoạn bay vọt lên cao hơn đối thủ một xíu sau khi ngang độ cao (pixel)
         private const double Sp2ExtraRiseSpeed = -270;       // Vận tốc bay thêm đoạn ngắn trên đỉnh
-        private const int Sp2SpinRepeats = 6;                // Số lần lặp frame 11 tạo hiệu ứng xoay
-        private const double Sp2SpinStepTime = 0.042;        // Thời gian mỗi nhịp xoay của frame 11 (giây)
         private const double Sp2AirHoverDuration = 0.2;      // Thời gian đứng lơ lửng trên không sau khi hết 15 frame (giây)
 
         // [Phát thêm] Thông số chiêu liên hoàn S + I của Sasuke (Special2 - 23 frames)
@@ -175,19 +173,18 @@ namespace BleachVsNarutoMini.Entities
         private bool _isSasukeFireBreath;          // Đang thi triển Hỏa Độn S + U của Sasuke
         private bool _sasukeFireStarted;           // Đã qua frame lấy hơi (1..11) và bắt đầu phun lửa (loop 12..20)
         private double _sasukeFireTimer;           // Thời gian đã phun lửa (tối đa 2.8s)
-        private double _sasukeFireTickTimer;       // Bộ đếm nhịp gây sát thương đốt      // Bộ đếm đổi frame hiệu ứng ngọn lửa
+        private double _sasukeFireTickTimer;       // Bộ đếm nhịp gây sát thương đốt
         private double _sasukeFireSpawnTick;       // Bộ đếm sinh lớp hiệu ứng ngọn lửa trước mặt
         private int _sasukeFireFrame;              // Frame hiện tại của ngọn lửa (0..N-1)
         private int _sasukeFireBurnTicks;          // Số nhịp đã đốt trúng đối thủ (tối đa 5 nhịp trước đòn kết thúc)
         private bool _sasukeFireHasHitTarget;      // Đánh dấu đối thủ đã từng dính lửa trong chiêu
         private DustEffect? _sasukeFireEffect;
+
         // [Phát thêm] Biến điều khiển chuỗi chiêu liên hoàn S + I của Naruto (Special2 - 15 frames) & khóa mục tiêu
         private bool _isComboLocked;               // Khóa không cho nhân vật bị trúng chiêu chạy thoát giữa combo
         private double _comboLockTimer;            // Thời gian bảo vệ tự mở khóa tránh kẹt trạng thái
         private int _sp2Phase;                     // 0: mặc định, 1..5: các giai đoạn combo Naruto
         private double _sp2ExtraRisen;             // Quãng đường đã bay thêm trên đỉnh ở phase 4
-        private int _sp2SpinCount;                 // Số nhịp đã xoay bằng frame 11
-        private double _sp2SpinTimer;              // Bộ đếm thời gian mỗi nhịp xoay frame 11
         private int _sp2DealtDamage;               // Tổng sát thương đã gây ra trong các nhịp trước cú đạp cuối
         private bool _sp2HasLaunched;              // Đã đá đối thủ bay lên ở phase 2 chưa
         private bool _sp2HasSlammed;               // Đã tung cú đạp kết thúc ở phase 5 chưa
@@ -299,14 +296,26 @@ namespace BleachVsNarutoMini.Entities
         private double BodyH => Math.Max(20, FeetY - BodyTop);
         public Rect Bounds => new(BodyX, BodyTop, BodyW, BodyH);
 
+        // [Phát thêm] Tầm đánh gần sát thân để chỉ gây sát thương khi cú đấm thực sự chạm vào người đối thủ
+        private double CloseAttackReach => Math.Max(8.0, Math.Min(_cfg.AttackReach, 14.0));
         private Rect AttackBox => FacingRight
-            ? new Rect(BodyX + BodyW, BodyTop, _cfg.AttackReach, BodyH)
-            : new Rect(BodyX - _cfg.AttackReach, BodyTop, _cfg.AttackReach, BodyH);
+            ? new Rect(BodyX + BodyW - 2, BodyTop + 6, CloseAttackReach, Math.Max(16, BodyH - 12))
+            : new Rect(BodyX - CloseAttackReach + 2, BodyTop + 6, CloseAttackReach, Math.Max(16, BodyH - 12));
 
         // [Phát thêm] Nới nhẹ tầm SkillBox để đòn Rasengan sau khi tốc biến chạm mục tiêu ổn định hơn
         private Rect SkillBox => FacingRight
             ? new Rect(BodyX + BodyW - 12, BodyTop - 14, Math.Max(_cfg.UltimateReach, BodyW + 36), BodyH + 24)
             : new Rect(BodyX - Math.Max(_cfg.UltimateReach, BodyW + 36) + 12, BodyTop - 14, Math.Max(_cfg.UltimateReach, BodyW + 36), BodyH + 24);
+        private Rect ChidoriHitBox
+        {
+            get
+            {
+                double reach = Math.Clamp(_cfg.UltimateReach, 10.0, 26.0);
+                return FacingRight
+                    ? new Rect(BodyX + BodyW - 2, BodyTop + 4, reach, Math.Max(18, BodyH - 8))
+                    : new Rect(BodyX - reach + 2, BodyTop + 4, reach, Math.Max(18, BodyH - 8));
+            }
+        }
 
         protected Fighter(double x, FighterConfig cfg,
                           Key left, Key right, Key jump, Key attack, Key block, Key throwSkill, Key ult, Key dash, Key teleport = Key.None)
@@ -1615,8 +1624,12 @@ namespace BleachVsNarutoMini.Entities
                 if (_frame < activeFrame || _skillHasHit) return;
 
                 double targetCenterX = target.BodyX + target.BodyW / 2;
-                bool isTouchingOrInRange = SkillBox.IntersectsWith(target.Bounds)
-                    || (IsNarutoRasengan && _ultHasTeleported && Math.Abs(myCenterX - targetCenterX) <= (BodyW + target.BodyW) * 0.5 + 32);
+                double horizontalGap = Math.Abs(myCenterX - targetCenterX) - (BodyW + target.BodyW) * 0.5;
+                bool verticalOverlap = target.BodyTop < (BodyTop + BodyH - 6) && (target.BodyTop + target.BodyH) > (BodyTop + 6);
+
+                bool isTouchingOrInRange = IsNarutoRasengan
+                    ? (SkillBox.IntersectsWith(target.Bounds) || (_ultHasTeleported && horizontalGap <= 28 && verticalOverlap))
+                    : (ChidoriHitBox.IntersectsWith(target.Bounds) || (horizontalGap <= 10 && verticalOverlap));
 
                 if (isTouchingOrInRange)
                 {
@@ -2264,6 +2277,8 @@ namespace BleachVsNarutoMini.Entities
         // [Phát thêm] Điều hướng chiêu kết hợp S + I (Special2)
         private void UpdateSpecial2(double dt)
         {
+            _spinRotate.Angle = 0;
+
             var clip = _cfg.Special2;
             if (!clip.HasFrames) { SetState(FighterState.Idle); return; }
 
@@ -2284,12 +2299,6 @@ namespace BleachVsNarutoMini.Entities
 
             if (_sp2Phase == 1)
             {
-                if (_frame != _lastAttackSteppedFrame)
-                {
-                    _lastAttackSteppedFrame = _frame;
-                    X = ClampStageX(X + dir * 4);
-                }
-
                 if ((_frame == 1 || _frame == 3) && _lastHitFrame != _frame && Opponent != null && !Opponent.IsDead)
                 {
                     Rect reachBox = FacingRight
@@ -2312,8 +2321,8 @@ namespace BleachVsNarutoMini.Entities
                             Opponent._knockbackVelocity = 0;
 
                             double lockTargetX = FacingRight
-                                ? (BodyX + BodyW + 8 - Opponent.BodyOffsetX)
-                                : (BodyX - 8 - Opponent.BodyW - Opponent.BodyOffsetX);
+                                ? (BodyX + BodyW + 4 - Opponent.BodyOffsetX)
+                                : (BodyX - 4 - Opponent.BodyW - Opponent.BodyOffsetX);
                             Opponent.X = Opponent.ClampStageX(lockTargetX);
                         }
                         else
@@ -2365,7 +2374,7 @@ namespace BleachVsNarutoMini.Entities
                         {
                             Opponent._isComboLocked = true;
                             Opponent._comboLockTimer = 3.0;
-                            Opponent._knockbackVelocity = dir * 45;
+                            Opponent._knockbackVelocity = dir * 20;
                         }
                     }
                 }
@@ -2399,8 +2408,8 @@ namespace BleachVsNarutoMini.Entities
                 if (Opponent == null || Opponent.IsDead)
                 {
                     _sp2Phase = 5;
-                    _frame = 13;
-                    _vy = 650;
+                    _frame = Math.Min(11, clip.Count - 1);
+                    _vy = 0;
                     return;
                 }
 
@@ -2411,13 +2420,13 @@ namespace BleachVsNarutoMini.Entities
                 Y = Math.Max(15, Y + _vy * dt);
 
                 double desiredX = FacingRight
-                    ? (Opponent.BodyX - BodyW - 4 - BodyOffsetX)
-                    : (Opponent.BodyX + Opponent.BodyW + 4 - BodyOffsetX);
-                X = ClampStageX(X + (desiredX - X) * Math.Min(1.0, 16.0 * dt));
+                    ? (Opponent.BodyX - BodyW - 2 - BodyOffsetX)
+                    : (Opponent.BodyX + Opponent.BodyW + 2 - BodyOffsetX);
+                X = ClampStageX(X + (desiredX - X) * Math.Min(1.0, 7.5 * dt));
 
-                var jumpClip = _cfg.Jump.HasFrames ? _cfg.Jump : clip;
-                int jumpIdx = Math.Min(jumpClip.Count - 1, Math.Max(0, jumpClip.Count / 2 - 1));
-                SetClipImage(jumpClip, jumpIdx);
+                // Giữ frame nhảy lên của clip Special2 (không dùng clip Jump để tránh sprite nhảy lộn vòng)
+                _frame = Math.Min(9, clip.Count - 1);
+                SetClipImage(clip, _frame);
 
                 if (Y <= Opponent.Y || _vy >= 0)
                 {
@@ -2425,9 +2434,7 @@ namespace BleachVsNarutoMini.Entities
                     _vy = Sp2ExtraRiseSpeed;
                     _sp2Phase = 4;
                     _sp2ExtraRisen = 0;
-                    _sp2SpinCount = 0;
-                    _sp2SpinTimer = 0;
-                    _frame = 10;
+                    _frame = Math.Min(10, clip.Count - 1);
 
                     Opponent._vy = 0;
                     Opponent._knockbackVelocity = 0;
@@ -2437,14 +2444,15 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
+            // [Phát thêm] Đá đối thủ lên trời xong nhảy cao hơn đối thủ một xíu rồi chạy tiếp frame (không xoay vòng)
             if (_sp2Phase == 4)
             {
                 if (Opponent == null || Opponent.IsDead)
                 {
-                    _spinRotate.Angle = 0;
                     _sp2Phase = 5;
-                    _frame = 13;
-                    _vy = 650;
+                    _frame = Math.Min(11, clip.Count - 1);
+                    _timer = 0;
+                    _vy = 0;
                     return;
                 }
 
@@ -2461,32 +2469,22 @@ namespace BleachVsNarutoMini.Entities
                 }
 
                 double hoverX = FacingRight
-                    ? (Opponent.BodyX - BodyW * 0.45 - BodyOffsetX)
-                    : (Opponent.BodyX + Opponent.BodyW - BodyW * 0.55 - BodyOffsetX);
-                X = ClampStageX(X + (hoverX - X) * Math.Min(1.0, 18.0 * dt));
+                    ? (Opponent.BodyX - BodyW * 0.48 - BodyOffsetX)
+                    : (Opponent.BodyX + Opponent.BodyW - BodyW * 0.52 - BodyOffsetX);
+                X = ClampStageX(X + (hoverX - X) * Math.Min(1.0, 8.0 * dt));
 
-                SetClipImage(clip, 10);
-                _sp2SpinTimer += dt;
-                while (_sp2SpinTimer >= Sp2SpinStepTime)
+                _frame = Math.Min(10, clip.Count - 1);
+                SetClipImage(clip, _frame);
+
+                if (_sp2ExtraRisen >= Sp2ExtraRiseDistance)
                 {
-                    _sp2SpinTimer -= Sp2SpinStepTime;
-                    _sp2SpinCount++;
-                    _spinRotate.Angle = (_sp2SpinCount * 90) % 360;
-
-                    if (_sp2SpinCount >= Sp2SpinRepeats)
-                    {
-                        _spinRotate.Angle = 0;
-                        _sp2Phase = 5;
-                        _frame = 11;
-                        _timer = 0;
-                        _vy = 0;
-                        return;
-                    }
+                    _sp2Phase = 5;
+                    _frame = Math.Min(11, clip.Count - 1);
+                    _timer = 0;
+                    _vy = 0;
                 }
                 return;
             }
-
-            _spinRotate.Angle = 0;
 
             if (_sp2HoveringAfterClip)
             {
@@ -2552,7 +2550,7 @@ namespace BleachVsNarutoMini.Entities
                 if (_frame != _lastAttackSteppedFrame && _frame < 4)
                 {
                     _lastAttackSteppedFrame = _frame;
-                    X = ClampStageX(X + dir * 4);
+                    X = ClampStageX(X + dir * 2);
                 }
 
                 if (_frame == 3 && !_skillHasHit && Opponent != null && !Opponent.IsDead)
@@ -3159,8 +3157,6 @@ namespace BleachVsNarutoMini.Entities
 
             _sp2Phase = isNarutoSp2 ? 1 : 0;
             _sp2ExtraRisen = 0;
-            _sp2SpinCount = 0;
-            _sp2SpinTimer = 0;
             _sp2DealtDamage = 0;
             _sp2HasLaunched = false;
             _sp2HasSlammed = false;
