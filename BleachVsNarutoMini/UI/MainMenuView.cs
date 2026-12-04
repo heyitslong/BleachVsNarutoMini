@@ -844,8 +844,8 @@ namespace BleachVsNarutoMini.UI
             // Hình nhân vật đứng giữa phần trên thẻ
             poseImg = new Image
             {
-                Width = 108,
-                Height = 108,
+                Width = 200,
+                Height = 200,
                 Stretch = Stretch.Uniform,
                 Margin = new Thickness(0, 2, 0, 6),
                 HorizontalAlignment = HorizontalAlignment.Center,

@@ -47,13 +47,15 @@ namespace BleachVsNarutoMini.Entities
 
         // Thông số tỉ lệ & thời gian (Tổng thời gian chưởng = 1.10 + 0.45 + 2.45 = 4.0s)
         private const double BeastSpriteScale = 1.95;       // Phóng to đồng đều Cửu Vĩ, giữ nguyên tỉ lệ không méo
-        private const double MuzzleSpriteScale = 2.00;      // Phóng to đồng đều khối năng lượng đầu nòng 43..45
-        private const double MuzzleGapFromBeast = 6.0;      // Khoảng cách từ mồm Cửu Vĩ tới khối năng lượng trước mặt
-        private const double MouthHeightRatio = 0.50;       // Tâm dọc của mồm Cửu Vĩ (cho tia 2 không có cầu)
-        private const double SmallBeamOverlapRatio = 0.35;  // Lồng tia bé vào giữa khối năng lượng
-        private const double SmallBeamHeight = 120.0;       // Tia 1 (tia bé): vừa đủ, không quá to
-        private const double BigBeamStartHeight = 200.0;    // Tia 2 (tia lớn, không cầu): mở đầu to rõ
-        private const double BigBeamMaxHeight = 310.0;      // Tia 2 (tia lớn, không cầu): to bự lên
+        private const double MuzzleSpriteScale = 1.85;      // Phóng to đồng đều hiệu ứng đầu nòng 43..45
+        private const double MuzzleGapFromBeast = 14.0;     // Khoảng cách giữa Naruto (41-42) và hiệu ứng (43-45)
+        private const double MouthHeightRatio = 0.50;       // Tâm dọc của mồm Cửu Vĩ
+        private const double BigBeamStartHeight = 200.0;    // Chiều cao mở đầu tia lớn
+        private const double BigBeamMaxHeight = 310.0;      // Chiều cao tối đa tia lớn
+        private const double SmallBeamVerticalOffset = 25.0; // Giữ tâm tia nhỏ thẳng với frame 45 sau khi cắt vùng trong suốt
+        private const double SmallBeamHeight = 64.0;        // Tia nhỏ dày và dễ thấy hơn
+        private const int SmallBeamSourceCropHeight = 32;   // Bỏ bớt padding trong suốt quanh dải tia 46..51
+        private const double SmallBeamOverlapRatio = 0.48;  // Độ lồng sâu của tia 46..51 vào trong frame 45 để che phần đuôi chuyển động
         private const double SmallBeamDuration = 1.10;      // Thời gian bắn tia nhỏ (46..51)
         private const double WaitBeforeBigDuration = 0.45;  // Thời gian chờ giữa tia nhỏ và chưởng lớn
         private const double BigBeamDuration = 2.45;        // Thời gian phóng chưởng cuối siêu to (52..60)
@@ -462,12 +464,19 @@ namespace BleachVsNarutoMini.Entities
             }
 
             finalHeight = SmallBeamHeight;
-            topY = layout.MuzzleCenterY - finalHeight / 2.0;
+            topY = layout.MuzzleCenterY - finalHeight / 2.0 + SmallBeamVerticalOffset;
         }
 
         private void ShowSmallBeamFrame(int frame, BeamAnchorLayout layout)
         {
-            _beamSprite.Source = ImageCache.Get($"{_cfg.BeastPrefix}{frame}.png");
+            BitmapSource beamFrame = ImageCache.Get($"{_cfg.BeastPrefix}{frame}.png");
+            int cropHeight = Math.Min(SmallBeamSourceCropHeight, beamFrame.PixelHeight);
+            int cropTop = beamFrame.PixelHeight - cropHeight;
+            var croppedBeam = new CroppedBitmap(
+                beamFrame,
+                new Int32Rect(0, cropTop, beamFrame.PixelWidth, cropHeight));
+            if (croppedBeam.CanFreeze) croppedBeam.Freeze();
+            _beamSprite.Source = croppedBeam;
 
             GetSmallBeamRect(layout, out double startX, out double beamWidth, out double finalHeight, out double topY);
 
