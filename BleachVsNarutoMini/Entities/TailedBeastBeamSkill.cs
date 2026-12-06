@@ -622,5 +622,14 @@ namespace BleachVsNarutoMini.Entities
             _beamSprite.Visibility = Visibility.Collapsed;
             _owner.ExitBeastBeamState();
         }
+        // [MỚI] Gỡ toàn bộ layer Cửu Vĩ khỏi GameCanvas khi Naruto được hoán đổi sang Sasuke
+        public void DetachFromCanvas(Canvas canvas)
+        {
+            HideAll();
+            canvas.Children.Remove(_introFxSprite);
+            canvas.Children.Remove(_beastSprite);
+            canvas.Children.Remove(_beamSprite);
+            canvas.Children.Remove(_muzzleBurstSprite);
+        }
     }
 }

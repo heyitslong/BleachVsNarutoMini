@@ -10,6 +10,7 @@ namespace BleachVsNarutoMini.Entities
 {
     public abstract class Fighter : GameObject
     {
+        private bool _wasBlockDownForShuffle;
         private const double Gravity = 1800;
         private const double JumpPower = -920;
         private const double StageMargin = 35;               // [Phát thêm] Khoảng cách lề hai bên tường để nhân vật đứng sát viền mà không lẹm hình
@@ -265,7 +266,91 @@ namespace BleachVsNarutoMini.Entities
         public double Guard { get; private set; } = MaxGuardValue;
         // [Phát thêm] Chỉ hiện thanh chống đỡ khi đỡ mà bị đánh trúng hoặc trong lúc thanh đang hồi phục
         public bool ShowGuardBar => _guardVisibleTimer > 0 || Guard < MaxGuard;
+        // [MỚI] Trạng thái Rượt Bắt 15s (Tăng tốc cho người ăn mì, Khóa chiêu cho đối thủ)
+        public double SpeedBoostTimer { get; private set; }
+        public double AttackLockTimer { get; private set; }
+        // [MỚI] Trạng thái của 5 chế độ Chaos Modifiers
+        public double ControlShuffleTimer { get; private set; }
+        public bool IsControlsShuffled => ControlShuffleTimer > 0;
+        public bool IsIcePhysicsActive { get; set; }
+        public bool IsOverdriveActive { get; set; }
+        public bool IsHoldingHotBomb { get; set; }
+        private double _iceVelocityX;
 
+        public void ApplyControlShuffle(double seconds) => ControlShuffleTimer = Math.Max(ControlShuffleTimer, seconds);
+        public void RefillFullChakra() => Chakra = MaxChakra;
+        public void PushHorizontally(double deltaX) => X = ClampStageX(X + deltaX);
+
+        public void LaunchUpwardFromExplosion()
+        {
+            if (IsDead) return;
+            _vy = -520;
+            SetState(FighterState.Jump);
+        }
+        private double _speedTrailTimer;
+        protected void UpdateStatusEffects(double dt)
+        {
+            if (ControlShuffleTimer > 0)
+            {
+                ControlShuffleTimer = Math.Max(0, ControlShuffleTimer - dt);
+            }
+            if (SpeedBoostTimer > 0)
+            {
+                SpeedBoostTimer = Math.Max(0, SpeedBoostTimer - dt);
+                _speedTrailTimer += dt;
+            }
+
+            if (AttackLockTimer > 0)
+            {
+                AttackLockTimer = Math.Max(0, AttackLockTimer - dt);
+            }
+
+            // Cập nhật chữ hiển thị trên đầu nhân vật (_nameTagText là TextBlock nằm trong Border NameTag)
+            if (_nameTagText != null)
+            {
+                if (HasSpeedBoost)
+                {
+                    _nameTagText.Text = $"⚡ {DisplayName} ({Math.Ceiling(SpeedBoostTimer)}s)";
+                    _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xEA, 0x70));
+                    NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0xC1, 0x07));
+                }
+                else if (IsAttackLocked)
+                {
+                    _nameTagText.Text = $"🔒 {DisplayName} ({Math.Ceiling(AttackLockTimer)}s)";
+                    _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x6B));
+                    NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0xEF, 0x53, 0x50));
+                }
+                else if (_nameTagText.Text != DisplayName)
+                {
+                    _nameTagText.Text = DisplayName;
+                    _nameTagText.Foreground = Brushes.White;
+                    NameTag.BorderBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0xC8, 0x9B, 0x62));
+                }
+                else if (IsControlsShuffled)
+                {
+                    _nameTagText.Text = $"🌀 {DisplayName} ({Math.Ceiling(ControlShuffleTimer)}s)";
+                    _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0xE1, 0xBE, 0xE7));
+                    NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0xAB, 0x47, 0xBC));
+                }
+            }
+        }
+        public bool HasSpeedBoost => SpeedBoostTimer > 0;
+        public bool IsAttackLocked => AttackLockTimer > 0;
+
+        // Tăng 35% tốc độ di chuyển khi có buff (đủ nhanh để ép góc mà không bị trôi quá đà)
+        public double CurrentSpeedMultiplier => HasSpeedBoost ? 1.35 : 1.0;
+
+        public void ApplySpeedBoost(double durationSeconds)
+        {
+            SpeedBoostTimer = Math.Max(SpeedBoostTimer, durationSeconds);
+            AttackLockTimer = 0; // Đảm bảo người ăn mì không bị khóa chiêu
+        }
+
+        public void ApplyAttackLock(double durationSeconds)
+        {
+            AttackLockTimer = Math.Max(AttackLockTimer, durationSeconds);
+            SpeedBoostTimer = 0;
+        }
         // [Phát thêm] Bàn phím bị khóa sau 0.3s khi đối phương dùng I, S + U, W + I (nhưng vẫn giữ nguyên trạng thái thủ nếu đã kịp thủ)
         public bool IsKeyboardLocked => _lockedByOpponentMajorSkill;
 
@@ -492,7 +577,7 @@ namespace BleachVsNarutoMini.Entities
             if (!_updatedLockThisTick)
                 UpdateOpponentSkillInputLock(dt);
             _updatedLockThisTick = false;
-
+            UpdateStatusEffects(dt);
             if (State == FighterState.BeastBeam)
                 return;
 
@@ -589,7 +674,21 @@ namespace BleachVsNarutoMini.Entities
 
             bool blockDown = InputManager.IsKeyDown(_block);
             int dir = (InputManager.IsKeyDown(_right) ? 1 : 0) - (InputManager.IsKeyDown(_left) ? 1 : 0);
+            // [MỚI] Đảo phím khi bị dính Ảo Thuật Loạn Phím (Trái <-> Phải, Nhảy <-> Đỡ đòn)
+            if (IsControlsShuffled)
+            {
+                dir = -dir;
+                bool tempJump = jumpPressed;
+                jumpPressed = blockDown && !_wasBlockDownForShuffle;
+                blockDown = tempJump;
+            }
+            _wasBlockDownForShuffle = InputManager.IsKeyDown(BlockKey);
 
+            // [MỚI] Vô Hạn Chakra (Overdrive): khóa đánh thường J, ép đấu chưởng tầm xa
+            if (IsOverdriveActive)
+            {
+                attackPressed = false;
+            }
             // [Phát thêm] Khóa phím tốc biến O/6 ngay khi đối phương tung I, S + U, W + I
             if (_teleportLockedByOpponentSkill)
             {
@@ -603,7 +702,10 @@ namespace BleachVsNarutoMini.Entities
                 blockDown = !_isComboLocked && _lockedByOpponentMajorSkill && State == FighterState.Block && Guard > 0;
                 dir = 0;
             }
-
+            if (IsAttackLocked)
+            {
+                attackPressed = throwPressed = ultPressed = transformPressed = false;
+            }
             // [Phát thêm] Kích hoạt Tốc biến (O/6) khi đứng, chạy, nhảy HOẶC đang tung Chiêu cuối (I/5)
             bool isUltTeleport = State == FighterState.Ultimate && !_skillHasHit;
             bool canTeleport = State == FighterState.Idle || State == FighterState.Run || State == FighterState.Jump || isUltTeleport;
@@ -726,11 +828,37 @@ namespace BleachVsNarutoMini.Entities
                          || (State == FighterState.Jump && _airSuspendTimer <= 0)
                          || (State == FighterState.JumpAttack && _airSuspendTimer <= 0)
                          || State == FighterState.JumpThrow;
-            if (canMoveX && dir != 0)
+            double effectiveSpeed = Speed * CurrentSpeedMultiplier * (IsHoldingHotBomb ? 1.2 : 1.0);
+
+            if (IsIcePhysicsActive)
             {
-                X = ClampStageX(X + dir * Speed * dt);
-                if (State != FighterState.JumpAttack && State != FighterState.JumpThrow)
-                    FacingRight = dir > 0;
+                // Trên sàn băng: có gia tốc và quán tính trượt dài khi thả phím
+                if (canMoveX && dir != 0)
+                {
+                    _iceVelocityX += dir * effectiveSpeed * 3.8 * dt;
+                    _iceVelocityX = Math.Clamp(_iceVelocityX, -effectiveSpeed * 1.15, effectiveSpeed * 1.15);
+                    if (State != FighterState.JumpAttack && State != FighterState.JumpThrow)
+                        FacingRight = dir > 0;
+                }
+                else
+                {
+                    // Hệ số ma sát thấp: trượt từ từ mới dừng lại
+                    _iceVelocityX *= Math.Pow(0.06, dt);
+                    if (Math.Abs(_iceVelocityX) < 5) _iceVelocityX = 0;
+                }
+
+                if (Math.Abs(_iceVelocityX) > 0.1)
+                    X = ClampStageX(X + _iceVelocityX * dt);
+            }
+            else
+            {
+                _iceVelocityX = 0;
+                if (canMoveX && dir != 0)
+                {
+                    X = ClampStageX(X + dir * effectiveSpeed * dt);
+                    if (State != FighterState.JumpAttack && State != FighterState.JumpThrow)
+                        FacingRight = dir > 0;
+                }
             }
 
             bool isAirState = State == FighterState.Jump || State == FighterState.JumpAttack
@@ -1478,6 +1606,7 @@ namespace BleachVsNarutoMini.Entities
 
         public void TryHit(Fighter target)
         {
+            if (IsAttackLocked) return;
             if (IsDead || State == FighterState.Hurt || State == FighterState.Knockdown || State == FighterState.GetUp)
                 return;
 
@@ -3313,7 +3442,32 @@ namespace BleachVsNarutoMini.Entities
         }
 
         internal void SpawnSkillEffect(DustEffect effect) => OnSpawnEffect?.Invoke(effect);
+        // [MỚI] Chuyển toàn bộ HP, Chakra, Guard, tọa độ và hướng nhìn sang nhân vật mới khi hoán đổi
+        internal void CopyCombatStatsFrom(Fighter source)
+        {
+            SpeedBoostTimer = source.SpeedBoostTimer;
+            AttackLockTimer = source.AttackLockTimer;
+            Hp = Math.Clamp(source.Hp, 1, 300);
+            Chakra = Math.Clamp(source.Chakra, 0, MaxChakra);
+            Guard = Math.Clamp(source.Guard, 0, MaxGuard);
+            SetBodyCenterX(source.BodyCenterX);
+            SetFeetY(source.FeetPositionY);
+            SetFacing(source.FacingRight);
+            Draw();
+        }
+        // [MỚI] Gán trực tiếp một mức HP mới (dùng cho Hoán đổi HP)
+        internal void SetHpDirect(int targetHp)
+        {
+            Hp = Math.Clamp(targetHp, 1, 300);
+            Draw();
+        }
 
+        // [MỚI] Cộng hoặc trừ một lượng HP (dùng cho Hồi máu / Mì siêu cay)
+        internal void ChangeHpBy(int delta)
+        {
+            Hp = Math.Clamp(Hp + delta, 1, 300);
+            Draw();
+        }
         public void KnockdownAndQuickGetUp(double sourceX, double lieDuration = 0.35, double knockbackSpeed = 50)
         {
             if (IsDead) return;

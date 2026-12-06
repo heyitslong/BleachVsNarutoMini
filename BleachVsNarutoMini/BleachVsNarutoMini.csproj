@@ -16,7 +16,6 @@
 
 	<ItemGroup>
 		<Folder Include="Assets\Sounds\" />
-		<Folder Include="UI\" />
 	</ItemGroup>
 
 </Project>

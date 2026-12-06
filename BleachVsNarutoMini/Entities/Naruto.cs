@@ -114,7 +114,8 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            if (!IsKeyboardLocked && BeastSkill.TryTriggerFromInput(BlockKey, ThrowKey, FacingRight, _narutoElapsedSeconds))
+            // <--- SỬA DÒNG NÀY: Thêm "&& !IsAttackLocked" để khóa chiêu S + U trong 15s rượt bắt
+            if (!IsKeyboardLocked && !IsAttackLocked && BeastSkill.TryTriggerFromInput(BlockKey, ThrowKey, FacingRight, _narutoElapsedSeconds))
                 return;
 
             base.UpdateLogic(dt);
