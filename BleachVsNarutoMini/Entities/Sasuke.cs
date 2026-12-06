@@ -116,8 +116,10 @@ namespace BleachVsNarutoMini.Entities
             // Đồng bộ cửa sổ phản ứng trước khi xử lý chiêu W + I.
             SyncOpponentSkillInputLock(dt);
 
-            // Ưu tiên kiểm tra và chạy chiêu W + I trước để không bị base.UpdateLogic nuốt phím I thành Chidori
-            TransformSkill.TryTriggerFromInput(UpKey, UltKey, UltAltKey);
+            // <--- SỬA ĐOẠN NÀY: Chỉ cho kích hoạt chiêu W + I khi không bị khóa chiêu
+            if (!IsAttackLocked)
+                TransformSkill.TryTriggerFromInput(UpKey, UltKey, UltAltKey);
+
             if (TransformSkill.IsActive)
             {
                 TickPassiveTimers(dt);

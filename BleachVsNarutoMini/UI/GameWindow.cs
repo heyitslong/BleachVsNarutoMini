@@ -59,7 +59,11 @@ namespace BleachVsNarutoMini.UI
         private Entities.Fighter player2;
         private readonly List<Entities.Projectile> _projectiles = new();
         private readonly List<Entities.DustEffect> _effects = new(); // [Phát thêm] Danh sách hiệu ứng bụi đang chạy trên sân
-
+        private Engine.SpecialItemManager _itemManager;
+        private readonly Border _itemCountdownBanner;
+        private readonly TextBlock _itemCountdownText;
+        private readonly ItQuizOverlay _quizOverlay = new(); // [MỚI] Bảng câu hỏi trắc nghiệm IT tạm dừng trận đấu
+        private Engine.ChaosModifierManager _chaosManager;
         private TimeSpan _lastRender;
         private bool _running;
         private int _shownHp1 = -1, _shownHp2 = -1;
@@ -247,11 +251,36 @@ namespace BleachVsNarutoMini.UI
             };
             _koOverlay.Children.Add(_koFlash);
             _koOverlay.Children.Add(_koText);
+            _itemCountdownText = new TextBlock
+            {
+                Text = "",
+                FontFamily = UiKit.DisplayFont,
+                FontSize = 15,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xEA, 0x70)),
+                TextAlignment = TextAlignment.Center
+            };
 
+            _itemCountdownBanner = new Border
+            {
+                Padding = new Thickness(18, 6, 18, 6),
+                Margin = new Thickness(0, 82, 0, 0),
+                Background = new SolidColorBrush(Color.FromArgb(215, 24, 18, 12)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0xC1, 0x07)),
+                BorderThickness = new Thickness(2),
+                CornerRadius = new CornerRadius(14),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Top,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false,
+                Child = _itemCountdownText
+            };
             root.Children.Add(_cameraLayer);
             root.Children.Add(Hud);
+            root.Children.Add(_itemCountdownBanner);
             root.Children.Add(_koOverlay);
             root.Children.Add(_roundAnnouncement);
+            root.Children.Add(_quizOverlay);
             root.Children.Add(_screenHost);
 
             Content = new Viewbox
@@ -265,7 +294,23 @@ namespace BleachVsNarutoMini.UI
 
             Deactivated += (_, _) => Engine.InputManager.Clear();
             LostKeyboardFocus += (_, _) => Engine.InputManager.Clear();
-
+            _itemManager = new Engine.SpecialItemManager(GameCanvas, MapLibrary.Width, 565);
+            _chaosManager = new Engine.ChaosModifierManager(GameCanvas, MapLibrary.Width, 565);
+            _chaosManager.OnSpawnVisualEffect += AddEffect;
+            _itemManager.OnCountdownChanged += (sec, visible) =>
+            {
+                if (visible)
+                {
+                    _itemCountdownText.Text = $"🍜 VẬT PHẨM ĐẶC BIỆT XUẤT HIỆN SAU: {sec}";
+                    _itemCountdownBanner.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    _itemCountdownBanner.Visibility = Visibility.Collapsed;
+                }
+            };
+            _itemManager.OnSpawnVisualEffect += AddEffect;
+            _itemManager.OnItemCollected += HandleSpecialItemCollected;
             ShowMenu();
         }
 
@@ -317,18 +362,43 @@ namespace BleachVsNarutoMini.UI
             double p1CenterY = player1.Y + player1.Height / 2.0;
             double p2CenterY = player2.Y + player2.Height / 2.0;
 
-            double distanceX = Math.Abs(p1CenterX - p2CenterX);
-            double distanceY = Math.Abs(p1CenterY - p2CenterY);
+            double minPointX = Math.Min(p1CenterX, p2CenterX);
+            double maxPointX = Math.Max(p1CenterX, p2CenterX);
+            double minPointY = Math.Min(p1CenterY, p2CenterY);
+            double maxPointY = Math.Max(p1CenterY, p2CenterY);
 
-            // 2. Tính mức Zoom mục tiêu dựa trên khoảng cách 2 người
+            // [MỚI] Nếu đang có tô mì Ramen trên sân, gộp thêm vị trí tô mì vào khung bao của camera
+            var activeItem = _itemManager?.ActiveItem;
+            if (activeItem != null && !activeItem.IsCollected)
+            {
+                double itemCenterX = activeItem.Bounds.Left + activeItem.Bounds.Width / 2.0;
+                double itemCenterY = activeItem.Bounds.Top + activeItem.Bounds.Height / 2.0;
+
+                minPointX = Math.Min(minPointX, itemCenterX);
+                maxPointX = Math.Max(maxPointX, itemCenterX);
+                minPointY = Math.Min(minPointY, itemCenterY);
+                maxPointY = Math.Max(maxPointY, itemCenterY);
+            }
+
+            double distanceX = maxPointX - minPointX;
+            double distanceY = maxPointY - minPointY;
+
+            // 2. Tính mức Zoom mục tiêu dựa trên độ rộng khung bao (2 nhân vật + tô mì nếu có)
             // Khoảng cách <= 180px -> phóng to tối đa (1.32x); >= 680px -> thu nhỏ hết cỡ (1.0x)
             double effectiveDist = Math.Max(distanceX, distanceY * 1.4);
             double t = Math.Clamp((effectiveDist - 180.0) / (680.0 - 180.0), 0.0, 1.0);
             double targetZoom = maxZoom - t * (maxZoom - minZoom);
 
-            // 3. Tính điểm tâm camera cần nhìn vào (giữa 2 nhân vật, hơi ưu tiên tầm chân/mặt đất)
-            double midX = (p1CenterX + p2CenterX) / 2.0;
-            double midY = Math.Min(500.0, (p1CenterY + p2CenterY) / 2.0 + 35.0);
+            // Đảm bảo có khoảng đệm lề tối thiểu hai bên để tô mì không bị nằm sát mép màn hình
+            if (activeItem != null && !activeItem.IsCollected)
+            {
+                double fitZoomX = Math.Clamp(stageW / (distanceX + 240.0), minZoom, maxZoom);
+                targetZoom = Math.Min(targetZoom, fitZoomX);
+            }
+
+            // 3. Tính điểm tâm camera cần nhìn vào (giữa khung bao, hơi ưu tiên tầm chân/mặt đất)
+            double midX = (minPointX + maxPointX) / 2.0;
+            double midY = Math.Min(500.0, (minPointY + maxPointY) / 2.0 + 35.0);
 
             // Trong cửa sổ phản ứng, đưa camera vào nhân vật vừa mở chiêu.
             if (_roundEndPhase == RoundEndPhase.KnockoutCloseup && _koFocusTarget != null)
@@ -365,7 +435,6 @@ namespace BleachVsNarutoMini.UI
             _camTranslate.X = _currentCamX;
             _camTranslate.Y = _currentCamY;
         }
-
         private void TriggerMajorSkillFocus(Entities.Fighter caster, string characterId)
         {
             _skillFocusOwner = caster;
@@ -429,7 +498,11 @@ namespace BleachVsNarutoMini.UI
             if (dt > 0.05) dt = 0.05;         // tránh nhân vật "nhảy vọt" khi bị khựng
 
             if (player1 == null || player2 == null) return;
-
+            if (_quizOverlay.IsOpen)
+            {
+                _quizOverlay.Update(dt);
+                return;
+            }
             // Tạm dừng trận đấu trong lúc hiện thông báo kết quả hiệp.
             if (_isRoundEnding)
             {
@@ -511,7 +584,40 @@ namespace BleachVsNarutoMini.UI
 
             player1.TryHit(player2);
             player2.TryHit(player1);
+            // Đồng bộ trạng thái Sàn băng / Overdrive / Ôm bom cho 2 nhân vật
+            player1.IsIcePhysicsActive = _chaosManager.IsIceFloorActive;
+            player2.IsIcePhysicsActive = _chaosManager.IsIceFloorActive;
+            player1.IsOverdriveActive = _chaosManager.IsManaOverdriveActive;
+            player2.IsOverdriveActive = _chaosManager.IsManaOverdriveActive;
+            player1.IsHoldingHotBomb = _chaosManager.IsHoldingBomb(player1);
+            player2.IsHoldingHotBomb = _chaosManager.IsHoldingBomb(player2);
+
+            // Nếu máu của P1 hoặc P2 vừa giảm do trúng đòn/phi tiêu -> chuyền bom sang người bị đánh
+            if (player2.Hp < _shownHp2) _chaosManager.NotifyFighterHit(player1, player2);
+            if (player1.Hp < _shownHp1) _chaosManager.NotifyFighterHit(player2, player1);
+
+            if (_roundEndPhase == RoundEndPhase.None)
+            {
+                _itemManager.Update(dt, player1, player2);
+                _chaosManager.Update(dt, player1, player2, out bool bombOrFireChangedHp);
+                if (bombOrFireChangedHp)
+                {
+                    _shownHp1 = -1;
+                    _shownHp2 = -1;
+                }
+
+                SpawnSpeedBoostTrailIfNeeded(player1, dt);
+                SpawnSpeedBoostTrailIfNeeded(player2, dt);
+            }
             UpdateCamera(dt);
+            if (_roundEndPhase == RoundEndPhase.None)
+            {
+                _itemManager.Update(dt, player1, player2);
+
+                // Hiệu ứng bụi tốc độ bay sau lưng nhân vật đang được buff tăng tốc
+                SpawnSpeedBoostTrailIfNeeded(player1, dt);
+                SpawnSpeedBoostTrailIfNeeded(player2, dt);
+            }
             for (int i = _projectiles.Count - 1; i >= 0; i--)
             {
                 var proj = _projectiles[i];
@@ -606,7 +712,8 @@ namespace BleachVsNarutoMini.UI
             GameCanvas.Children.Clear();
             _projectiles.Clear();
             _effects.Clear();
-
+            _itemManager?.Reset();
+            _quizOverlay.ForceClose();
             var titleView = new TitleView();
             titleView.PlayClicked += ShowCharacterSelect;
             _screenHost.Content = titleView;
@@ -651,6 +758,8 @@ namespace BleachVsNarutoMini.UI
             GameCanvas.Children.Clear();
             _projectiles.Clear();
             _effects.Clear(); // [Phát thêm] Xóa sạch hiệu ứng bụi trước khi bắt đầu trận mới
+            _itemManager?.Reset();
+            _quizOverlay.ForceClose();
 
             CurrentMap = MapLibrary.Get(SelectedMap);
             MapRenderer.Draw(MapLayer, CurrentMap);
@@ -757,7 +866,313 @@ namespace BleachVsNarutoMini.UI
             _effects.Add(effect);
             GameCanvas.Children.Add(effect.Sprite);
         }
+        private bool IsDifferentCharacters()
+        {
+            return !string.Equals(SelectedP1, SelectedP2, StringComparison.OrdinalIgnoreCase);
+        }
 
+        private enum SpecialEffectType
+        {
+            SwapCharacters,
+            ChangeHp,
+            TagChase,
+            ItQuiz,
+            HotPotatoBomb,
+            ControlShuffle,
+            IceFloor,
+            ManaOverdrive,
+            FireArenaRing
+        }
+
+        private void HandleSpecialItemCollected(Entities.Fighter collector, Entities.SpecialItem item)
+        {
+            var opponent = ReferenceEquals(collector, player1) ? player2 : player1;
+
+            var availableEffects = new List<SpecialEffectType>
+            {
+                SpecialEffectType.ChangeHp,
+                SpecialEffectType.TagChase,
+                SpecialEffectType.ItQuiz,
+                SpecialEffectType.HotPotatoBomb,
+                SpecialEffectType.ControlShuffle,
+                SpecialEffectType.IceFloor,
+                SpecialEffectType.ManaOverdrive,
+                SpecialEffectType.FireArenaRing
+            };
+
+            if (IsDifferentCharacters())
+                availableEffects.Add(SpecialEffectType.SwapCharacters);
+
+            var chosenEffect = availableEffects[Random.Shared.Next(availableEffects.Count)];
+
+            switch (chosenEffect)
+            {
+                case SpecialEffectType.SwapCharacters:
+                    TriggerDifferentCharacterEffect(collector);
+                    break;
+                case SpecialEffectType.ChangeHp:
+                    TriggerSameCharacterEffect(collector);
+                    break;
+                case SpecialEffectType.TagChase:
+                    TriggerTagChaseEffect(collector);
+                    break;
+                case SpecialEffectType.ItQuiz:
+                    TriggerItQuizEffect(collector);
+                    break;
+                case SpecialEffectType.HotPotatoBomb:
+                    _chaosManager.StartHotPotatoBomb(collector, 12.0);
+                    SpawnSwapSmoke(collector);
+                    ShowItemBanner($"💣 BOM CHAKRA (12s)! {collector.DisplayName.ToUpper()} HÃY ĐÁNH TRÚNG ĐỐI THỦ ĐỂ CHUYỀN BOM!", 2.6);
+                    break;
+                case SpecialEffectType.ControlShuffle:
+                    opponent.ApplyControlShuffle(10.0);
+                    SpawnSwapSmoke(opponent);
+                    ShowItemBanner($"🌀 ẢO THUẬT LOẠN PHÍM (10s)! {opponent.DisplayName.ToUpper()} BỊ ĐẢO NGƯỢC ĐIỀU KHIỂN!", 2.5);
+                    break;
+                case SpecialEffectType.IceFloor:
+                    _chaosManager.StartIceFloor(15.0);
+                    ShowItemBanner("❄️ SÀN ĐẤU BĂNG GIÁ (15s)! CẨN THẬN TRƯỢT CHÂN!", 2.4);
+                    break;
+                case SpecialEffectType.ManaOverdrive:
+                    _chaosManager.StartManaOverdrive(player1, player2, 10.0);
+                    SpawnSwapSmoke(player1);
+                    SpawnSwapSmoke(player2);
+                    ShowItemBanner("⚡ VÔ HẠN CHAKRA (10s)! KHÓA ĐÁNH THƯỜNG — XẢ CHIÊU MIỄN PHÍ!", 2.5);
+                    break;
+                case SpecialEffectType.FireArenaRing:
+                    _chaosManager.StartFireArenaRing(15.0);
+                    ShowItemBanner("🔥 VÒNG BO LỬA SINH TỬ (15s)! HAI TƯỜNG LỬA ĐANG ÉP VÀO!", 2.5);
+                    break;
+            }
+        }
+
+        private void TriggerItQuizEffect(Entities.Fighter collector)
+        {
+            if (player1 == null || player2 == null || player1.IsDead || player2.IsDead)
+                return;
+
+            var opponent = ReferenceEquals(collector, player1) ? player2 : player1;
+            var question = Engine.ItQuestionBank.GetNextRandom();
+
+            // Xóa trạng thái phím đang giữ để tránh nhân vật tự đánh khi vừa mở bảng
+            Engine.InputManager.Clear();
+
+            _quizOverlay.ShowQuestion(question, collector.DisplayName, isCorrect =>
+            {
+                // Xóa phím trước khi tiếp tục trận đấu để phím J / 1 vừa bấm chốt đáp án không biến thành đòn đánh
+                Engine.InputManager.Clear();
+
+                if (player1 == null || player2 == null || player1.IsDead || player2.IsDead)
+                    return;
+
+                if (isCorrect)
+                {
+                    // Trả lời ĐÚNG -> Đối thủ mất 55 HP
+                    int beforeHp = opponent.Hp;
+                    opponent.ChangeHpBy(-55);
+                    SpawnSwapSmoke(opponent);
+                    ShowItemBanner($"✅ {collector.DisplayName.ToUpper()} TRẢ LỜI ĐÚNG! {opponent.DisplayName.ToUpper()}: {beforeHp} → {opponent.Hp} HP", 2.2);
+                }
+                else
+                {
+                    // Trả lời SAI hoặc HẾT GIỜ -> Người ăn vật phẩm mất 45 HP
+                    int beforeHp = collector.Hp;
+                    collector.ChangeHpBy(-45);
+                    SpawnSwapSmoke(collector);
+                    ShowItemBanner($"❌ {collector.DisplayName.ToUpper()} TRẢ LỜI SAI! {collector.DisplayName.ToUpper()}: {beforeHp} → {collector.Hp} HP", 2.2);
+                }
+
+                // Ép thanh máu HUD cập nhật ngay lập tức
+                _shownHp1 = -1;
+                _shownHp2 = -1;
+            });
+        }
+        private void TriggerTagChaseEffect(Entities.Fighter collector)
+        {
+            if (player1 == null || player2 == null || player1.IsDead || player2.IsDead)
+                return;
+
+            var opponent = ReferenceEquals(collector, player1) ? player2 : player1;
+            const double chaseDuration = 15.0;
+
+            // 1. Buff tăng tốc 15s cho người nhặt mì, khóa chiêu 15s đối thủ
+            collector.ApplySpeedBoost(chaseDuration);
+            opponent.ApplyAttackLock(chaseDuration);
+
+            // 2. Nếu đối thủ là Naruto và đang gồng Cửu Vĩ Chưởng thì tắt ngay luồng chưởng
+            if (opponent is Entities.Naruto lockedNaruto)
+                lockedNaruto.BeastSkill.HideAll();
+
+            // 3. Hiệu ứng khói bùng lên ở cả 2 người chơi để báo hiệu bắt đầu rượt bắt
+            SpawnSwapSmoke(collector);
+            SpawnSwapSmoke(opponent);
+
+            ShowItemBanner($"⚡ RƯỢT BẮT 15s! {collector.DisplayName.ToUpper()} TĂNG TỐC — {opponent.DisplayName.ToUpper()} BỊ KHÓA CHIÊU!", 2.5);
+        }
+
+        private void TriggerDifferentCharacterEffect(Entities.Fighter collector)
+        {
+            SwapPlayersCharacters();
+            ShowItemBanner($"🔄 HOÁN ĐỔI NHÂN VẬT! {P1CustomName.ToUpper()} ⇄ {P2CustomName.ToUpper()}", 2.0);
+        }
+
+        private void TriggerSameCharacterEffect(Entities.Fighter collector)
+        {
+            if (player1 == null || player2 == null || player1.IsDead || player2.IsDead)
+                return;
+
+            // Chọn chế độ thay đổi HP:
+            // 1 = Hoán đổi HP giữa P1 và P2
+            // 2 = Ngẫu nhiên hồi +70 HP hoặc trừ -50 HP cho người nhặt
+            // 3 = Ngẫu nhiên 1 trong 2 hiệu ứng trên mỗi lần ăn mì
+            int mode = 1;
+            if (mode == 3)
+                mode = Random.Shared.Next(1, 3);
+
+            if (mode == 1)
+            {
+                // KIỂU 1: HOÁN ĐỔI HP CHO NHAU (P1 HP <-> P2 HP)
+                int oldHp1 = (int)player1.Hp;
+                int oldHp2 = (int)player2.Hp;
+
+                player1.SetHpDirect(oldHp2);
+                player2.SetHpDirect(oldHp1);
+
+                SpawnSwapSmoke(player1);
+                SpawnSwapSmoke(player2);
+
+                ShowItemBanner($"💖 HOÁN ĐỔI HP! {P1CustomName.ToUpper()}: {oldHp2} HP ⇄ {P2CustomName.ToUpper()}: {oldHp1} HP", 2.2);
+            }
+            else
+            {
+                // KIỂU 2: BIẾN ĐỘNG HP NGẪU NHIÊN (+70 HP hoặc -50 HP)
+                bool isHeal = Random.Shared.Next(2) == 0;
+                int delta = isHeal ? 70 : -50;
+                int beforeHp = (int)collector.Hp;
+
+                collector.ChangeHpBy(delta);
+                int afterHp = (int)collector.Hp;
+
+                SpawnSwapSmoke(collector);
+
+                string tag = isHeal ? $"💚 HỒI MÁU (+{afterHp - beforeHp} HP)" : $"💔 MÌ SIÊU CAY ({afterHp - beforeHp} HP)";
+                ShowItemBanner($"{tag} — {collector.DisplayName.ToUpper()}: {beforeHp} → {afterHp} HP", 2.2);
+            }
+
+            // Bắt buộc đặt lại cache để thanh máu HUD góc trên cập nhật ngay trong khung hình kế tiếp
+            _shownHp1 = -1;
+            _shownHp2 = -1;
+        }
+
+        private void SwapPlayersCharacters()
+        {
+            if (player1 == null || player2 == null || player1.IsDead || player2.IsDead)
+                return;
+
+            var oldP1 = player1;
+            var oldP2 = player2;
+
+            // 1. Đảo lựa chọn nhân vật giữa P1 và P2
+            (SelectedP1, SelectedP2) = (SelectedP2, SelectedP1);
+
+            // 2. Gỡ sạch nhân vật cũ, bảng tên và hiệu ứng Cửu Vĩ (nếu có) khỏi sân
+            if (oldP1 is Entities.Naruto oldNaruto1)
+                oldNaruto1.BeastSkill.DetachFromCanvas(GameCanvas);
+            if (oldP2 is Entities.Naruto oldNaruto2)
+                oldNaruto2.BeastSkill.DetachFromCanvas(GameCanvas);
+
+            GameCanvas.Children.Remove(oldP1.Sprite);
+            GameCanvas.Children.Remove(oldP1.NameTag);
+            GameCanvas.Children.Remove(oldP2.Sprite);
+            GameCanvas.Children.Remove(oldP2.NameTag);
+
+            // 3. Dọn sạch phi tiêu & hiệu ứng đang bám theo nhân vật cũ để tránh lỗi chủ sở hữu
+            for (int i = _projectiles.Count - 1; i >= 0; i--)
+                GameCanvas.Children.Remove(_projectiles[i].Sprite);
+            _projectiles.Clear();
+
+            for (int i = _effects.Count - 1; i >= 0; i--)
+                GameCanvas.Children.Remove(_effects[i].Sprite);
+            _effects.Clear();
+
+            // Đặt lại focus camera nếu đang zoom vào chiêu lớn của nhân vật cũ
+            _p1WasPerformingMajorSkill = false;
+            _p2WasPerformingMajorSkill = false;
+            _skillFocusOwner = null;
+            _skillFocusTimer = 0;
+            _skillBackgroundFxTimer = 0;
+            _skillGlow.Opacity = 0;
+            _skillVignette.Opacity = 0;
+
+            // 4. Tạo cặp nhân vật mới đã tráo đổi cho P1 và P2
+            var newP1 = CreateFighter(SelectedP1);
+            var newP2 = CreateFighter(SelectedP2);
+
+            newP1.AssignPlayer(1, oldP1.X);
+            newP2.AssignPlayer(2, oldP2.X);
+
+            newP1.DisplayName = P1CustomName;
+            newP2.DisplayName = P2CustomName;
+
+            newP1.Opponent = newP2;
+            newP2.Opponent = newP1;
+
+            newP1.OnNotEnoughChakra += () => Hud.WarnLowChakra(1);
+            newP2.OnNotEnoughChakra += () => Hud.WarnLowChakra(2);
+
+            // Giữ nguyên HP, Chakra, Guard, vị trí đứng/nhảy và hướng nhìn của từng người chơi
+            newP1.CopyCombatStatsFrom(oldP1);
+            newP2.CopyCombatStatsFrom(oldP2);
+
+            player1 = newP1;
+            player2 = newP2;
+
+            GameCanvas.Children.Add(player1.Sprite);
+            GameCanvas.Children.Add(player1.NameTag);
+            GameCanvas.Children.Add(player2.Sprite);
+            GameCanvas.Children.Add(player2.NameTag);
+
+            // 5. Bung hiệu ứng khói biến hình tại vị trí cả 2 nhân vật
+            SpawnSwapSmoke(player1);
+            SpawnSwapSmoke(player2);
+
+            // 6. Cập nhật lại tên nhân vật trên thanh HUD hai bên
+            Hud.SetNames($"{P1CustomName} ({CharacterSelectView.DisplayName(SelectedP1)})",
+                         $"{P2CustomName} ({CharacterSelectView.DisplayName(SelectedP2)})");
+
+            _shownHp1 = -1;
+            _shownHp2 = -1;
+            _shownChakra1 = -1;
+            _shownChakra2 = -1;
+            _shownGuard1 = -1;
+            _shownGuard2 = -1;
+        }
+
+        private void SpawnSwapSmoke(Entities.Fighter fighter)
+        {
+            double cx = fighter.Bounds.Left + fighter.Bounds.Width / 2.0;
+            double cy = fighter.Bounds.Top + fighter.Bounds.Height / 2.0;
+            AddEffect(new Entities.DustEffect(
+                "Assets/effect/HieuUngNaruto/narutoHUdichchuyen", 1, 4, 0.06,
+                cx, cy, 130, 130,
+                isCenterY: true, groundOffsetY: 0, facingRight: fighter.FacingRight, zIndex: 5,
+                followOwner: null, followState: Entities.FighterState.Idle, offsetX: 0, offsetY: 0, loop: false));
+        }
+
+        private void ShowItemBanner(string message, double durationSeconds)
+        {
+            _itemCountdownText.Text = message;
+            _itemCountdownBanner.Visibility = Visibility.Visible;
+
+            var hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(durationSeconds) };
+            hideTimer.Tick += (_, _) =>
+            {
+                hideTimer.Stop();
+                if (_itemCountdownText.Text == message)
+                    _itemCountdownBanner.Visibility = Visibility.Collapsed;
+            };
+            hideTimer.Start();
+        }
         private void BeginRoundEnd(string? winnerName, int winnerIndex)
         {
             if (_roundEndPhase != RoundEndPhase.None) return;
@@ -994,6 +1409,26 @@ namespace BleachVsNarutoMini.UI
             base.OnKeyUp(e);
             BleachVsNarutoMini.Engine.InputManager.KeyUp(Normalize(e));
         }
-        
+        private double _p1TrailAcc;
+        private double _p2TrailAcc;
+
+        private void SpawnSpeedBoostTrailIfNeeded(Entities.Fighter fighter, double dt)
+        {
+            if (fighter == null || fighter.IsDead || !fighter.HasSpeedBoost)
+                return;
+
+            ref double acc = ref (ReferenceEquals(fighter, player1) ? ref _p1TrailAcc : ref _p2TrailAcc);
+            acc += dt;
+            if (acc < 0.22) return;
+            acc = 0;
+
+            double footX = fighter.Bounds.Left + fighter.Bounds.Width / 2.0;
+            double footY = fighter.Bounds.Bottom - 16;
+            AddEffect(new Entities.DustEffect(
+                "Assets/effect/HieuUngNaruto/narutoHUdichchuyen", 1, 4, 0.04,
+                footX, footY, 55, 55,
+                isCenterY: true, groundOffsetY: 0, facingRight: fighter.FacingRight, zIndex: 2,
+                followOwner: null, followState: Entities.FighterState.Idle, offsetX: 0, offsetY: 0, loop: false));
+        }
     }
 }

@@ -5,7 +5,6 @@ using System.Windows.Input;
 using System.Windows.Media;
 using BleachVsNarutoMini.Engine;
 using InputManager = BleachVsNarutoMini.Engine.InputManager;
-
 namespace BleachVsNarutoMini.UI
 {
     public sealed class ItQuizOverlay : Grid

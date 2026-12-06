@@ -199,6 +199,6 @@ namespace BleachVsNarutoMini.Engine
             }
         }
 
-        private double NextRandomInterval() => 6.0 + _rng.NextDouble() * 2.0;
+        private double NextRandomInterval() => 10.0 + _rng.NextDouble() * 5.0;
     }
 }
