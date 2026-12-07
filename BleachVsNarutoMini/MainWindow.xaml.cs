@@ -87,11 +87,8 @@ namespace BleachVsNarutoMini
                 {
                     var p = _projectiles[i];
 
-                    // Mục tiêu là đứa bị ném (ai ném thì trúng đứa còn lại)
-                    Fighter target = (p.Owner == player1) ? (Fighter)player2 : (Fighter)player1;
-
-                    // Cho phi tiêu bay
-                    p.Update(dt, target, platforms, 1000); // 1000 là StageWidth (chiều rộng màn hình)
+                    // Cho phi tiêu bay (truyền cả 2 nhân vật để hỗ trợ phản xạ đổi mục tiêu)
+                    p.Update(dt, player1, player2, platforms, 1000);
 
                     // Nếu phi tiêu đụng mục tiêu hoặc bay ra ngoài mép -> Dọn dẹp
                     if (!p.IsActive)

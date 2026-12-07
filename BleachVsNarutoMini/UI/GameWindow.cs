@@ -1,10 +1,11 @@
+using BleachVsNarutoMini.Entities;
 using System;
-using System.Runtime.InteropServices;
-using System.Windows.Interop;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input; // Tui thêm thư viện này để nhận diện phím bấm
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -584,13 +585,23 @@ namespace BleachVsNarutoMini.UI
 
             player1.TryHit(player2);
             player2.TryHit(player1);
-            // Đồng bộ trạng thái Sàn băng / Overdrive / Ôm bom cho 2 nhân vật
+            // Đồng bộ trạng thái Sàn băng / Overdrive / Ôm bom / Giảm trọng lực cho 2 nhân vật
             player1.IsIcePhysicsActive = _chaosManager.IsIceFloorActive;
             player2.IsIcePhysicsActive = _chaosManager.IsIceFloorActive;
             player1.IsOverdriveActive = _chaosManager.IsManaOverdriveActive;
             player2.IsOverdriveActive = _chaosManager.IsManaOverdriveActive;
             player1.IsHoldingHotBomb = _chaosManager.IsHoldingBomb(player1);
             player2.IsHoldingHotBomb = _chaosManager.IsHoldingBomb(player2);
+            player1.GravityMultiplier = _chaosManager.GravityMultiplier;
+            player2.GravityMultiplier = _chaosManager.GravityMultiplier;
+            player1.IsFireRingActive = _chaosManager.IsFireRingActive;
+            player2.IsFireRingActive = _chaosManager.IsFireRingActive;
+            player1.IsRicochetActive = _chaosManager.IsRicochetActive;
+            player2.IsRicochetActive = _chaosManager.IsRicochetActive;
+            player1.IsChaseFugitive = _chaosManager.IsFugitive(player1);
+            player2.IsChaseFugitive = _chaosManager.IsFugitive(player2);
+            player1.IsChaseHunter = _chaosManager.IsHunter(player1);
+            player2.IsChaseHunter = _chaosManager.IsHunter(player2);
 
             // Nếu máu của P1 hoặc P2 vừa giảm do trúng đòn/phi tiêu -> chuyền bom sang người bị đánh
             if (player2.Hp < _shownHp2) _chaosManager.NotifyFighterHit(player1, player2);
@@ -599,7 +610,7 @@ namespace BleachVsNarutoMini.UI
             if (_roundEndPhase == RoundEndPhase.None)
             {
                 _itemManager.Update(dt, player1, player2);
-                _chaosManager.Update(dt, player1, player2, out bool bombOrFireChangedHp);
+                _chaosManager.Update(dt, player1, player2, out bool bombOrFireChangedHp, msg => ShowItemBanner(msg, 2.4));
                 if (bombOrFireChangedHp)
                 {
                     _shownHp1 = -1;
@@ -610,19 +621,10 @@ namespace BleachVsNarutoMini.UI
                 SpawnSpeedBoostTrailIfNeeded(player2, dt);
             }
             UpdateCamera(dt);
-            if (_roundEndPhase == RoundEndPhase.None)
-            {
-                _itemManager.Update(dt, player1, player2);
-
-                // Hiệu ứng bụi tốc độ bay sau lưng nhân vật đang được buff tăng tốc
-                SpawnSpeedBoostTrailIfNeeded(player1, dt);
-                SpawnSpeedBoostTrailIfNeeded(player2, dt);
-            }
             for (int i = _projectiles.Count - 1; i >= 0; i--)
             {
                 var proj = _projectiles[i];
-                var target = proj.Owner == player1 ? (Entities.Fighter)player2 : player1;
-                proj.Update(dt, target, CurrentMap.Obstacles, MapLibrary.Width);
+                proj.Update(dt, player1, player2, CurrentMap.Obstacles, MapLibrary.Width, _chaosManager.IsRicochetActive);
 
                 if (!proj.IsActive)
                 {
@@ -713,6 +715,7 @@ namespace BleachVsNarutoMini.UI
             _projectiles.Clear();
             _effects.Clear();
             _itemManager?.Reset();
+            _chaosManager?.Reset();
             _quizOverlay.ForceClose();
             var titleView = new TitleView();
             titleView.PlayClicked += ShowCharacterSelect;
@@ -759,6 +762,7 @@ namespace BleachVsNarutoMini.UI
             _projectiles.Clear();
             _effects.Clear(); // [Phát thêm] Xóa sạch hiệu ứng bụi trước khi bắt đầu trận mới
             _itemManager?.Reset();
+            _chaosManager?.Reset();
             _quizOverlay.ForceClose();
 
             CurrentMap = MapLibrary.Get(SelectedMap);
@@ -881,9 +885,13 @@ namespace BleachVsNarutoMini.UI
             ControlShuffle,
             IceFloor,
             ManaOverdrive,
-            FireArenaRing
+            FireArenaRing,
+            // [THÊM MỚI 3 TÍNH NĂNG]
+            FugitiveChase,        // Truy đuổi 8s (Fugitive vs Hunter)
+            LowGravity,           // Giảm trọng lực 50% trong 10s
+            RicochetProjectiles   // Phi tiêu & đạn bật mép sân 8s
         }
-
+        private readonly HashSet<SpecialEffectType> _usedSpecialEffects = new();
         private void HandleSpecialItemCollected(Entities.Fighter collector, Entities.SpecialItem item)
         {
             var opponent = ReferenceEquals(collector, player1) ? player2 : player1;
@@ -897,13 +905,28 @@ namespace BleachVsNarutoMini.UI
                 SpecialEffectType.ControlShuffle,
                 SpecialEffectType.IceFloor,
                 SpecialEffectType.ManaOverdrive,
-                SpecialEffectType.FireArenaRing
+                SpecialEffectType.FireArenaRing,
+                SpecialEffectType.FugitiveChase,
+                SpecialEffectType.LowGravity,
+                SpecialEffectType.RicochetProjectiles
             };
 
             if (IsDifferentCharacters())
                 availableEffects.Add(SpecialEffectType.SwapCharacters);
 
-            var chosenEffect = availableEffects[Random.Shared.Next(availableEffects.Count)];
+            // Lọc ra các tính năng chưa được dùng trong chu kỳ hiện tại
+            var remainingEffects = availableEffects.FindAll(eff => !_usedSpecialEffects.Contains(eff));
+
+            // Nếu tất cả tính năng trong danh sách đã dùng hết -> reset chu kỳ mới
+            if (remainingEffects.Count == 0)
+            {
+                _usedSpecialEffects.Clear();
+                remainingEffects = availableEffects;
+            }
+
+            // Bốc ngẫu nhiên 1 tính năng trong số các tính năng còn lại và đánh dấu đã dùng
+            var chosenEffect = remainingEffects[Random.Shared.Next(remainingEffects.Count)];
+            _usedSpecialEffects.Add(chosenEffect);
 
             switch (chosenEffect)
             {
@@ -941,7 +964,22 @@ namespace BleachVsNarutoMini.UI
                     break;
                 case SpecialEffectType.FireArenaRing:
                     _chaosManager.StartFireArenaRing(15.0);
-                    ShowItemBanner("🔥 VÒNG BO LỬA SINH TỬ (15s)! HAI TƯỜNG LỬA ĐANG ÉP VÀO!", 2.5);
+                    ShowItemBanner("🔥 VÒNG BO LỬA (15s)! ĐÒN ĐÁNH KHÔNG MẤT MÁU — ĐẨY ĐỐI THỦ VÀO TƯỜNG LỬA!", 2.6);
+                    break;
+                case SpecialEffectType.FugitiveChase:
+                    var hunter = ReferenceEquals(collector, player1) ? player2 : player1;
+                    _chaosManager.StartFugitiveChase(collector, hunter, 8.0);
+                    ShowItemBanner($"💀 TRUY SÁT (8s)! {hunter.DisplayName.ToUpper()} (+25% TỐC) ĐÁNH THƯỜNG 1 HIT K.O. {collector.DisplayName.ToUpper()} (+15% TỐC)!", 2.8);
+                    break;
+
+                case SpecialEffectType.LowGravity:
+                    _chaosManager.StartLowGravity(0.50, 10.0);
+                    ShowItemBanner("🪐 KHÔNG TRỌNG LỰC (10s) — TRỌNG LỰC GIẢM CÒN 50%!", 2.5);
+                    break;
+
+                case SpecialEffectType.RicochetProjectiles:
+                    _chaosManager.StartRicochet(8.0);
+                    ShowItemBanner("🪃 PHẢN XẠ MÉP SÂN (8s) — PHI TIÊU BẬT NGƯỢC & ĐỔI CHỦ!", 2.5);
                     break;
             }
         }
@@ -1126,7 +1164,8 @@ namespace BleachVsNarutoMini.UI
 
             player1 = newP1;
             player2 = newP2;
-
+            _chaosManager.ReplaceFighterReference(oldP1, newP1);
+            _chaosManager.ReplaceFighterReference(oldP2, newP2);
             GameCanvas.Children.Add(player1.Sprite);
             GameCanvas.Children.Add(player1.NameTag);
             GameCanvas.Children.Add(player2.Sprite);
@@ -1246,10 +1285,11 @@ namespace BleachVsNarutoMini.UI
             _p1Wins = 0;
             _p2Wins = 0;
             _currentRound = 1;
+            _usedSpecialEffects.Clear();
             StartGame();
         }
 
-        
+
 
         // [SỬA] winnerName = null nghĩa là HÒA
         public void ShowGameOver(string? winnerName, int winnerIndex = 0)
