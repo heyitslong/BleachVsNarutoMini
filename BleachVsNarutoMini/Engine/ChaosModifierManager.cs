@@ -31,6 +31,20 @@ namespace BleachVsNarutoMini.Engine
         // --- 4. Vòng Bo Lửa Thu Hẹp (Fire Arena Ring) ---
         private double _fireRingTimer;
         private double _fireWallWidth;
+        private double _chaseTimer;
+        private Fighter? _fugitive;
+        private Fighter? _hunter;
+        public bool IsChaseActive => _chaseTimer > 0 && _fugitive != null && _hunter != null;
+
+        private double _lowGravityTimer;
+        private double _gravityScale = 1.0;
+        public bool IsLowGravityActive => _lowGravityTimer > 0;
+        public double GravityMultiplier => IsLowGravityActive ? _gravityScale : 1.0;
+
+        private double _ricochetTimer;
+        public bool IsRicochetActive => _ricochetTimer > 0;
+
+        public bool IsFireRingActive => _fireRingTimer > 0;
         private double _fireTickAcc;
         private readonly Rectangle _leftFireWall;
         private readonly Rectangle _rightFireWall;
@@ -88,14 +102,23 @@ namespace BleachVsNarutoMini.Engine
 
         private static Rectangle CreateFireWallBrush(bool fromLeft)
         {
+            var gradient = new LinearGradientBrush
+            {
+                StartPoint = fromLeft ? new Point(0, 0.5) : new Point(1, 0.5),
+                EndPoint = fromLeft ? new Point(1, 0.5) : new Point(0, 0.5),
+                GradientStops = new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(220, 255, 61, 0), 0.0),
+                    new GradientStop(Color.FromArgb(140, 255, 111, 0), 0.55),
+                    new GradientStop(Color.FromArgb(25, 255, 193, 7), 1.0)
+                }
+            };
+
             var rect = new Rectangle
             {
                 Width = 0,
                 Height = 640,
-                Fill = new LinearGradientBrush(
-                    Color.FromArgb(215, 255, 61, 0),
-                    Color.FromArgb(40, 255, 193, 7),
-                    fromLeft ? 0 : 180),
+                Fill = gradient,
                 Visibility = Visibility.Collapsed,
                 IsHitTestVisible = false
             };
@@ -132,6 +155,15 @@ namespace BleachVsNarutoMini.Engine
             _fireTickAcc = 0;
             _leftFireWall.Visibility = Visibility.Collapsed;
             _rightFireWall.Visibility = Visibility.Collapsed;
+
+            _chaseTimer = 0;
+            _fugitive = null;
+            _hunter = null;
+
+            _lowGravityTimer = 0;
+            _gravityScale = 1.0;
+
+            _ricochetTimer = 0;
         }
 
         // --- CÁC HÀM KÍCH HOẠT TỪ GAMEWINDOW ---
@@ -168,7 +200,23 @@ namespace BleachVsNarutoMini.Engine
             _leftFireWall.Visibility = Visibility.Visible;
             _rightFireWall.Visibility = Visibility.Visible;
         }
+        public void StartFugitiveChase(Fighter fugitive, Fighter hunter, double duration = 8.0)
+        {
+            _fugitive = fugitive;
+            _hunter = hunter;
+            _chaseTimer = duration;
+        }
 
+        public void StartLowGravity(double multiplier = 0.45, double duration = 10.0)
+        {
+            _gravityScale = multiplier;
+            _lowGravityTimer = duration;
+        }
+
+        public void StartRicochet(double duration = 10.0)
+        {
+            _ricochetTimer = duration;
+        }
         /// <summary>
         /// Gọi mỗi khi có đòn đánh hoặc phi tiêu trúng đích để chuyền quả bom sang đối thủ
         /// </summary>
@@ -188,9 +236,13 @@ namespace BleachVsNarutoMini.Engine
         {
             if (ReferenceEquals(_bombHolder, oldFighter))
                 _bombHolder = newFighter;
+            if (ReferenceEquals(_fugitive, oldFighter))
+                _fugitive = newFighter;
+            if (ReferenceEquals(_hunter, oldFighter))
+                _hunter = newFighter;
         }
 
-        public void Update(double dt, Fighter p1, Fighter p2, out bool hpChanged)
+        public void Update(double dt, Fighter p1, Fighter p2, out bool hpChanged, Action<string>? showBanner = null)
         {
             hpChanged = false;
 
@@ -249,7 +301,6 @@ namespace BleachVsNarutoMini.Engine
             {
                 _fireRingTimer = Math.Max(0, _fireRingTimer - dt);
 
-                // Thu hẹp dần tới mức mỗi bên tường lửa rộng 330px (chừa khoảng 364px ở giữa sân)
                 double maxWall = (_stageWidth - 364.0) / 2.0;
                 _fireWallWidth = Math.Min(maxWall, _fireWallWidth + 65.0 * dt);
 
@@ -272,6 +323,43 @@ namespace BleachVsNarutoMini.Engine
                     _rightFireWall.Visibility = Visibility.Collapsed;
                 }
             }
+
+            // 5. Cập nhật Giảm Trọng Lực (Low Gravity)
+            if (_lowGravityTimer > 0)
+            {
+                _lowGravityTimer = Math.Max(0, _lowGravityTimer - dt);
+                if (_lowGravityTimer <= 0)
+                    _gravityScale = 1.0;
+            }
+
+            // 6. Cập nhật Đạn Dội Tường (Ricochet)
+            if (_ricochetTimer > 0)
+            {
+                _ricochetTimer = Math.Max(0, _ricochetTimer - dt);
+            }
+
+            // 7. Cập nhật Truy Đuổi 8s (chỉ kết thúc khi người chạy bị đánh thường hạ gục hoặc hết 8 giây)
+            if (IsChaseActive && _fugitive != null && _hunter != null)
+            {
+                if (_fugitive.IsDead || _hunter.IsDead)
+                {
+                    _chaseTimer = 0;
+                    _fugitive = null;
+                    _hunter = null;
+                }
+                else
+                {
+                    _chaseTimer -= dt;
+                    if (_chaseTimer <= 0)
+                    {
+                        string fugitiveName = _fugitive.DisplayName.ToUpper();
+                        _chaseTimer = 0;
+                        _fugitive = null;
+                        _hunter = null;
+                        showBanner?.Invoke($"🛡️ {fugitiveName} THOÁT THÂN THÀNH CÔNG!");
+                    }
+                }
+            }
         }
 
         private void ApplyFireWallPushAndBurn(Fighter f, bool burnTick, ref bool hpChanged)
@@ -282,21 +370,11 @@ namespace BleachVsNarutoMini.Engine
             double rightEdge = _stageWidth - _fireWallWidth;
             double bodyCenter = f.Bounds.Left + f.Bounds.Width / 2.0;
 
-            if (bodyCenter < leftEdge)
+            if (bodyCenter < leftEdge || bodyCenter > rightEdge)
             {
-                f.PushHorizontally(18);
                 if (burnTick)
                 {
                     f.ChangeHpBy(-9); // 9 HP mỗi 0.5s = 18 HP/giây
-                    hpChanged = true;
-                }
-            }
-            else if (bodyCenter > rightEdge)
-            {
-                f.PushHorizontally(-18);
-                if (burnTick)
-                {
-                    f.ChangeHpBy(-9);
                     hpChanged = true;
                 }
             }
@@ -330,5 +408,7 @@ namespace BleachVsNarutoMini.Engine
         }
 
         public bool IsHoldingBomb(Fighter f) => _bombHolder != null && ReferenceEquals(_bombHolder, f);
+        public bool IsFugitive(Fighter f) => IsChaseActive && ReferenceEquals(_fugitive, f);
+        public bool IsHunter(Fighter f) => IsChaseActive && ReferenceEquals(_hunter, f);
     }
 }

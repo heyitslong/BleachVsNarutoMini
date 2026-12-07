@@ -130,7 +130,8 @@ namespace BleachVsNarutoMini.Engine
                 : (minX + maxX) / 2.0;
 
             // 55% nằm ngay trên mặt đất, 45% lơ lửng ở tầm nhảy thấp (45..115px)
-            double airOffset = _rng.NextDouble() < 0.55 ? 0 : _rng.Next(45, 115);
+            // Độ cao nhảy tối đa của nhân vật khoảng 235px -> cho phép spawn từ mặt đất lên tới 255px trên không
+            double airOffset = _rng.NextDouble() < 0.30 ? 0 : _rng.Next(45, 255);
             double spawnY = _groundY - SpecialItem.ItemHeight - airOffset;
 
             ActiveItem = new SpecialItem(spawnX, spawnY);
@@ -199,6 +200,6 @@ namespace BleachVsNarutoMini.Engine
             }
         }
 
-        private double NextRandomInterval() => 10.0 + _rng.NextDouble() * 5.0;
+        private double NextRandomInterval() => 8.0 + _rng.NextDouble() * 4.0;
     }
 }

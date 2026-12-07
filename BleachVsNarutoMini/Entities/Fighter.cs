@@ -1,4 +1,5 @@
-﻿using System;
+﻿using BleachVsNarutoMini.Entities;
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -275,6 +276,11 @@ namespace BleachVsNarutoMini.Entities
         public bool IsIcePhysicsActive { get; set; }
         public bool IsOverdriveActive { get; set; }
         public bool IsHoldingHotBomb { get; set; }
+        public double GravityMultiplier { get; set; } = 1.0;
+        public bool IsFireRingActive { get; set; }
+        public bool IsRicochetActive { get; set; }
+        public bool IsChaseFugitive { get; set; }
+        public bool IsChaseHunter { get; set; }
         private double _iceVelocityX;
 
         public void ApplyControlShuffle(double seconds) => ControlShuffleTimer = Math.Max(ControlShuffleTimer, seconds);
@@ -320,25 +326,45 @@ namespace BleachVsNarutoMini.Entities
                     _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x6B));
                     NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0xEF, 0x53, 0x50));
                 }
-                else if (_nameTagText.Text != DisplayName)
-                {
-                    _nameTagText.Text = DisplayName;
-                    _nameTagText.Foreground = Brushes.White;
-                    NameTag.BorderBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0xC8, 0x9B, 0x62));
-                }
                 else if (IsControlsShuffled)
                 {
                     _nameTagText.Text = $"🌀 {DisplayName} ({Math.Ceiling(ControlShuffleTimer)}s)";
                     _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0xE1, 0xBE, 0xE7));
                     NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0xAB, 0x47, 0xBC));
                 }
+                else if (IsChaseFugitive)
+                {
+                    _nameTagText.Text = $"🏃 CHẠY TRỐN: {DisplayName}";
+                    _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0x80, 0xDE, 0xEA));
+                    NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0x00, 0xBC, 0xD4));
+                }
+                else if (IsChaseHunter)
+                {
+                    _nameTagText.Text = $"💀 TRUY SÁT: {DisplayName}";
+                    _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x52, 0x52));
+                    NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0xD5, 0x00, 0x00));
+                }
+                else if (_nameTagText.Text != DisplayName)
+                {
+                    _nameTagText.Text = DisplayName;
+                    _nameTagText.Foreground = Brushes.White;
+                    NameTag.BorderBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0xC8, 0x9B, 0x62));
+                }
             }
         }
         public bool HasSpeedBoost => SpeedBoostTimer > 0;
         public bool IsAttackLocked => AttackLockTimer > 0;
 
-        // Tăng 35% tốc độ di chuyển khi có buff (đủ nhanh để ép góc mà không bị trôi quá đà)
-        public double CurrentSpeedMultiplier => HasSpeedBoost ? 1.35 : 1.0;
+        public double CurrentSpeedMultiplier
+        {
+            get
+            {
+                double mult = 1.0;
+                if (HasSpeedBoost) mult *= 1.35;
+                if (IsChaseFugitive) mult *= 1.25; // Người chạy trốn nhanh hơn 25%
+                return mult;                         // Người đi bắt giữ nguyên tốc độ gốc
+            }
+        }
 
         public void ApplySpeedBoost(double durationSeconds)
         {
@@ -567,6 +593,11 @@ namespace BleachVsNarutoMini.Entities
             if (_dashCooldownTimer > 0) _dashCooldownTimer = Math.Max(0, _dashCooldownTimer - dt);
             if (_teleportCooldownTimer > 0) _teleportCooldownTimer = Math.Max(0, _teleportCooldownTimer - dt);
             if (_throwCooldownTimer > 0) _throwCooldownTimer = Math.Max(0, _throwCooldownTimer - dt);
+            if (IsRicochetActive)
+            {
+                _throwCooldownTimer = 0;
+                _consecutiveThrows = 0;
+            }
             if (_special1CooldownTimer > 0) _special1CooldownTimer = Math.Max(0, _special1CooldownTimer - dt);
             if (_special2CooldownTimer > 0) _special2CooldownTimer = Math.Max(0, _special2CooldownTimer - dt);
             if (_ultCooldownTimer > 0) _ultCooldownTimer = Math.Max(0, _ultCooldownTimer - dt);
@@ -1624,6 +1655,19 @@ namespace BleachVsNarutoMini.Entities
 
                 if (AttackBox.IntersectsWith(target.Bounds))
                 {
+                    // Trong chế độ Truy đuổi 8s: người bắt đánh thường trúng người chạy -> chết ngay lập tức
+                    if (IsChaseHunter && target.IsChaseFugitive)
+                    {
+                        target.TakeDamage(
+                            9999,
+                            stunDuration: 0.8,
+                            knockdown: true,
+                            sourceX: myCenterX,
+                            isUltimate: true);
+                        _lastHitFrame = _frame;
+                        return;
+                    }
+
                     target.TakeDamage(
                         _cfg.AttackDamage,
                         stunDuration: isFinisher ? 0.8 : 0.55,
@@ -1776,6 +1820,23 @@ namespace BleachVsNarutoMini.Entities
             bool airHit = false, bool airSlam = false, double? customKnockbackSpeed = null)
         {
             if (IsDead) return;
+
+            if (IsFireRingActive)
+            {
+                double pushSourceX = sourceX ?? (Opponent != null ? Opponent.BodyX + Opponent.BodyW / 2 : BodyX + BodyW / 2);
+                double targetCenterX = BodyX + BodyW / 2;
+
+                _isComboLocked = false;
+                ApplyKnockback(pushSourceX, targetCenterX, 760.0);
+                SetState(FighterState.Hurt);
+                _hurtDuration = 0.35;
+                if (!IsStandingOnSurface())
+                {
+                    _isAirHurt = true;
+                    _vy = Math.Min(_vy, -140);
+                }
+                return;
+            }
 
             double myCenterX = BodyX + BodyW / 2;
             double? attackerCenterX = sourceX ?? (Opponent != null ? Opponent.BodyX + Opponent.BodyW / 2 : null);
@@ -2023,7 +2084,7 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            _vy += Gravity * dt;
+            _vy += (Gravity * GravityMultiplier) * dt;
             Y += _vy * dt;
             if (FeetY >= GroundY)
             {
@@ -2046,7 +2107,7 @@ namespace BleachVsNarutoMini.Entities
             }
             else
             {
-                _vy += Gravity * dt;
+                _vy += (Gravity * GravityMultiplier) * dt;
                 Y += _vy * dt;
                 if (FeetY >= GroundY)
                 {
@@ -3095,7 +3156,7 @@ namespace BleachVsNarutoMini.Entities
                 }
 
                 double prevVy = _vy;
-                _vy += Gravity * dt;
+                _vy += (Gravity * GravityMultiplier) * dt;
                 Y += _vy * dt;
 
                 if (!_hasHeldAtApex && prevVy < 0 && _vy >= 0)
@@ -3219,7 +3280,8 @@ namespace BleachVsNarutoMini.Entities
             if (State == FighterState.Transform && s != FighterState.Transform)
                 _transformCooldownTimer = TransformCooldown;
 
-            if ((State == FighterState.Throw || State == FighterState.JumpThrow) &&
+            if (!IsRicochetActive &&
+                (State == FighterState.Throw || State == FighterState.JumpThrow) &&
                 s != FighterState.Throw && s != FighterState.JumpThrow)
             {
                 if (_consecutiveThrows >= MaxConsecutiveThrows)
