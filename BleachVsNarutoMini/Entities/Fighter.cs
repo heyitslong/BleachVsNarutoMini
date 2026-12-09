@@ -11,7 +11,6 @@ namespace BleachVsNarutoMini.Entities
 {
     public abstract class Fighter : GameObject
     {
-        private bool _wasBlockDownForShuffle;
         private const double Gravity = 1800;
         private const double JumpPower = -920;
         private const double StageMargin = 35;               // [Phát thêm] Khoảng cách lề hai bên tường để nhân vật đứng sát viền mà không lẹm hình
@@ -125,6 +124,7 @@ namespace BleachVsNarutoMini.Entities
         // [Phát thêm] Phím phụ hỗ trợ cụm phím số bên phải (Numpad 1-6) cho Player 2
         private Key _jumpAlt = Key.None, _attackAlt = Key.None, _throwAlt = Key.None, _ultAlt = Key.None, _dashAlt = Key.None, _teleportAlt = Key.None;
         private readonly ScaleTransform _flip = new(1, 1);
+        private readonly ScaleTransform _miniScale = new(1, 1);
         private readonly RotateTransform _spinRotate = new(0);
 
         private double _vy, _timer, _stateHoldTimer;
@@ -226,7 +226,7 @@ namespace BleachVsNarutoMini.Entities
 
         private int _frame;
         private int _lastHitFrame = -1;
-        private bool _attackWasDown, _jumpWasDown, _throwWasDown, _ultWasDown, _dashWasDown, _teleportWasDown;
+        private bool _attackWasDown, _jumpWasDown, _throwWasDown, _ultWasDown, _dashWasDown, _teleportWasDown, _blockWasDownForReverse;
         private bool _hasSpawnedSkillObj, _skillHasHit;
         private string _currentFile = "";
         private double _currentOffsetY;            // [Phát thêm] Độ bù chiều cao riêng của frame đang hiển thị
@@ -271,20 +271,53 @@ namespace BleachVsNarutoMini.Entities
         public double SpeedBoostTimer { get; private set; }
         public double AttackLockTimer { get; private set; }
         // [MỚI] Trạng thái của 5 chế độ Chaos Modifiers
-        public double ControlShuffleTimer { get; private set; }
-        public bool IsControlsShuffled => ControlShuffleTimer > 0;
-        public bool IsIcePhysicsActive { get; set; }
-        public bool IsOverdriveActive { get; set; }
-        public bool IsHoldingHotBomb { get; set; }
-        public double GravityMultiplier { get; set; } = 1.0;
-        public bool IsFireRingActive { get; set; }
-        public bool IsRicochetActive { get; set; }
-        public bool IsChaseFugitive { get; set; }
-        public bool IsChaseHunter { get; set; }
-        private double _iceVelocityX;
 
-        public void ApplyControlShuffle(double seconds) => ControlShuffleTimer = Math.Max(ControlShuffleTimer, seconds);
-        public void RefillFullChakra() => Chakra = MaxChakra;
+        public bool IsHoldingHotBomb { get; set; }
+        public bool IsFireRingActive { get; set; }
+        public bool IsTimeStopped { get; set; }
+        public bool IsSuddenDeath { get; set; }
+        public bool IsMiniMode { get; set; }
+        public double ReverseControlsTimer { get; private set; }
+        public bool IsControlsReversed => ReverseControlsTimer > 0;
+
+        public void ApplyReverseControls(double durationSeconds)
+        {
+            ReverseControlsTimer = Math.Max(ReverseControlsTimer, durationSeconds);
+        }
+
+        public void SetFacingDirection(bool facingRight) => FacingRight = facingRight;
+
+        public void PullVertically(double deltaY)
+        {
+            if (IsDead || FeetY >= GroundY && deltaY > 0) return;
+            Y = Math.Clamp(Y + deltaY, 20.0, GroundY - Height + _cfg.FootPadding);
+            if (FeetY < GroundY && (State == FighterState.Idle || State == FighterState.Run))
+                SetState(FighterState.Jump);
+        }
+        public Func<IReadOnlyList<(double X, double Y, bool FacingRight)>>? GetCloneTransforms { get; set; }
+        public Fighter? PuppetMaster { get; set; }
+        
+        // [MỚI] Trạng thái Phép Thế Thân Khúc Gỗ (Prop Hunt)
+        public bool IsPropHiding { get; private set; }
+        public event Action<Fighter>? OnPropAmbushTriggered;
+
+        public void SetPropHiding(bool hiding)
+        {
+            IsPropHiding = hiding;
+            if (hiding)
+            {
+                Sprite.Visibility = Visibility.Hidden;
+                NameTag.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                Sprite.Visibility = Visibility.Visible;
+                NameTag.Visibility = string.IsNullOrWhiteSpace(_displayName)
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+            }
+        }
+        public event Action<int>? OnTimeStopDamageAccumulated;
         public void PushHorizontally(double deltaX) => X = ClampStageX(X + deltaX);
 
         public void LaunchUpwardFromExplosion()
@@ -296,10 +329,6 @@ namespace BleachVsNarutoMini.Entities
         private double _speedTrailTimer;
         protected void UpdateStatusEffects(double dt)
         {
-            if (ControlShuffleTimer > 0)
-            {
-                ControlShuffleTimer = Math.Max(0, ControlShuffleTimer - dt);
-            }
             if (SpeedBoostTimer > 0)
             {
                 SpeedBoostTimer = Math.Max(0, SpeedBoostTimer - dt);
@@ -311,7 +340,11 @@ namespace BleachVsNarutoMini.Entities
                 AttackLockTimer = Math.Max(0, AttackLockTimer - dt);
             }
 
-            // Cập nhật chữ hiển thị trên đầu nhân vật (_nameTagText là TextBlock nằm trong Border NameTag)
+            if (ReverseControlsTimer > 0)
+            {
+                ReverseControlsTimer = Math.Max(0, ReverseControlsTimer - dt);
+            }
+
             if (_nameTagText != null)
             {
                 if (HasSpeedBoost)
@@ -320,29 +353,17 @@ namespace BleachVsNarutoMini.Entities
                     _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xEA, 0x70));
                     NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0xC1, 0x07));
                 }
+                else if (IsControlsReversed)
+                {
+                    _nameTagText.Text = $"❓ {DisplayName} ({Math.Ceiling(ReverseControlsTimer)}s)";
+                    _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0xE0, 0x40, 0xFB));
+                    NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0xD5, 0x00, 0xF9));
+                }
                 else if (IsAttackLocked)
                 {
                     _nameTagText.Text = $"🔒 {DisplayName} ({Math.Ceiling(AttackLockTimer)}s)";
                     _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x6B));
                     NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0xEF, 0x53, 0x50));
-                }
-                else if (IsControlsShuffled)
-                {
-                    _nameTagText.Text = $"🌀 {DisplayName} ({Math.Ceiling(ControlShuffleTimer)}s)";
-                    _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0xE1, 0xBE, 0xE7));
-                    NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0xAB, 0x47, 0xBC));
-                }
-                else if (IsChaseFugitive)
-                {
-                    _nameTagText.Text = $"🏃 CHẠY TRỐN: {DisplayName}";
-                    _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0x80, 0xDE, 0xEA));
-                    NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0x00, 0xBC, 0xD4));
-                }
-                else if (IsChaseHunter)
-                {
-                    _nameTagText.Text = $"💀 TRUY SÁT: {DisplayName}";
-                    _nameTagText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x52, 0x52));
-                    NameTag.BorderBrush = new SolidColorBrush(Color.FromRgb(0xD5, 0x00, 0x00));
                 }
                 else if (_nameTagText.Text != DisplayName)
                 {
@@ -361,8 +382,8 @@ namespace BleachVsNarutoMini.Entities
             {
                 double mult = 1.0;
                 if (HasSpeedBoost) mult *= 1.35;
-                if (IsChaseFugitive) mult *= 1.25; // Người chạy trốn nhanh hơn 25%
-                return mult;                         // Người đi bắt giữ nguyên tốc độ gốc
+                if (IsMiniMode) mult *= 1.40;      // Tí hon chạy nhanh hơn 40%
+                return mult;
             }
         }
 
@@ -399,12 +420,13 @@ namespace BleachVsNarutoMini.Entities
             _cfg.Special1.Count >= 18 &&
             _cfg.Special1.Prefix.StartsWith("Naruto/", StringComparison.OrdinalIgnoreCase);
 
-        private double BodyW => Width * _cfg.BodyWidthRatio;
+        private double MiniScaleFactor => IsMiniMode ? 0.42 : 1.0;
+        private double BodyW => Width * _cfg.BodyWidthRatio * MiniScaleFactor;
         private double BodyOffsetX => (Width - BodyW) / 2;
         private double BodyX => X + BodyOffsetX;
-        private double BodyTop => FeetY - _cfg.BodyHeight;
+        private double BodyTop => FeetY - (_cfg.BodyHeight * MiniScaleFactor);
         private double FeetY => Y + Height - _cfg.FootPadding;
-        private double BodyH => Math.Max(20, FeetY - BodyTop);
+        private double BodyH => Math.Max(12, FeetY - BodyTop);
         public Rect Bounds => new(BodyX, BodyTop, BodyW, BodyH);
 
         // [Phát thêm] Tầm đánh gần sát thân để chỉ gây sát thương khi cú đấm thực sự chạm vào người đối thủ
@@ -442,6 +464,7 @@ namespace BleachVsNarutoMini.Entities
             var transformGroup = new TransformGroup();
             transformGroup.Children.Add(_spinRotate);
             transformGroup.Children.Add(_flip);
+            transformGroup.Children.Add(_miniScale);
 
             Sprite = new Image
             {
@@ -593,11 +616,6 @@ namespace BleachVsNarutoMini.Entities
             if (_dashCooldownTimer > 0) _dashCooldownTimer = Math.Max(0, _dashCooldownTimer - dt);
             if (_teleportCooldownTimer > 0) _teleportCooldownTimer = Math.Max(0, _teleportCooldownTimer - dt);
             if (_throwCooldownTimer > 0) _throwCooldownTimer = Math.Max(0, _throwCooldownTimer - dt);
-            if (IsRicochetActive)
-            {
-                _throwCooldownTimer = 0;
-                _consecutiveThrows = 0;
-            }
             if (_special1CooldownTimer > 0) _special1CooldownTimer = Math.Max(0, _special1CooldownTimer - dt);
             if (_special2CooldownTimer > 0) _special2CooldownTimer = Math.Max(0, _special2CooldownTimer - dt);
             if (_ultCooldownTimer > 0) _ultCooldownTimer = Math.Max(0, _ultCooldownTimer - dt);
@@ -605,6 +623,12 @@ namespace BleachVsNarutoMini.Entities
         }
         public virtual void UpdateLogic(double dt)
         {
+            if (IsTimeStopped && !IsDead)
+            {
+                Draw();
+                return;
+            }
+
             if (!_updatedLockThisTick)
                 UpdateOpponentSkillInputLock(dt);
             _updatedLockThisTick = false;
@@ -705,20 +729,22 @@ namespace BleachVsNarutoMini.Entities
 
             bool blockDown = InputManager.IsKeyDown(_block);
             int dir = (InputManager.IsKeyDown(_right) ? 1 : 0) - (InputManager.IsKeyDown(_left) ? 1 : 0);
-            // [MỚI] Đảo phím khi bị dính Ảo Thuật Loạn Phím (Trái <-> Phải, Nhảy <-> Đỡ đòn)
-            if (IsControlsShuffled)
+            if (IsControlsReversed && (PuppetMaster == null || PuppetMaster.IsDead))
             {
                 dir = -dir;
-                bool tempJump = jumpPressed;
-                jumpPressed = blockDown && !_wasBlockDownForShuffle;
-                blockDown = tempJump;
+                bool rawBlockDown = blockDown;
+                blockDown = jumpDown;
+                jumpPressed = rawBlockDown && !_blockWasDownForReverse;
             }
-            _wasBlockDownForShuffle = InputManager.IsKeyDown(BlockKey);
-
-            // [MỚI] Vô Hạn Chakra (Overdrive): khóa đánh thường J, ép đấu chưởng tầm xa
-            if (IsOverdriveActive)
+            _blockWasDownForReverse = InputManager.IsKeyDown(_block);
+            // [WOW 6] Bị Rối Bóng Đồng Bộ: bị vô hiệu hóa phím riêng và di chuyển/nhảy y hệt người điều khiển
+            if (PuppetMaster != null && !PuppetMaster.IsDead)
             {
-                attackPressed = false;
+                dir = (InputManager.IsKeyDown(PuppetMaster._right) ? 1 : 0) - (InputManager.IsKeyDown(PuppetMaster._left) ? 1 : 0);
+                jumpPressed = IsActionDown(PuppetMaster._jump, PuppetMaster._jumpAlt) && !_jumpWasDown;
+                _jumpWasDown = IsActionDown(PuppetMaster._jump, PuppetMaster._jumpAlt);
+                attackPressed = throwPressed = ultPressed = transformPressed = dashPressed = teleportPressed = false;
+                blockDown = false;
             }
             // [Phát thêm] Khóa phím tốc biến O/6 ngay khi đối phương tung I, S + U, W + I
             if (_teleportLockedByOpponentSkill)
@@ -737,9 +763,22 @@ namespace BleachVsNarutoMini.Entities
             {
                 attackPressed = throwPressed = ultPressed = transformPressed = false;
             }
+            // [MỚI] Khi đang ẩn thân trong Khúc Gỗ: chỉ được đi bộ, nhảy giả vờ, hoặc bấm Đánh thường để Đánh Lén!
+           
             // [Phát thêm] Kích hoạt Tốc biến (O/6) khi đứng, chạy, nhảy HOẶC đang tung Chiêu cuối (I/5)
             bool isUltTeleport = State == FighterState.Ultimate && !_skillHasHit;
             bool canTeleport = State == FighterState.Idle || State == FighterState.Run || State == FighterState.Jump || isUltTeleport;
+            if (IsPropHiding)
+            {
+                if (attackPressed)
+                {
+                    OnPropAmbushTriggered?.Invoke(this);
+                    Draw();
+                    return;
+                }
+                throwPressed = ultPressed = transformPressed = dashPressed = teleportPressed = false;
+                blockDown = false;
+            }
             if (canTeleport && teleportPressed && _teleportCooldownTimer <= 0 && Opponent != null && !Opponent.IsDead)
             {
                 if (TryUseChakra(TeleportChakraCost))
@@ -861,35 +900,11 @@ namespace BleachVsNarutoMini.Entities
                          || State == FighterState.JumpThrow;
             double effectiveSpeed = Speed * CurrentSpeedMultiplier * (IsHoldingHotBomb ? 1.2 : 1.0);
 
-            if (IsIcePhysicsActive)
+            if (canMoveX && dir != 0)
             {
-                // Trên sàn băng: có gia tốc và quán tính trượt dài khi thả phím
-                if (canMoveX && dir != 0)
-                {
-                    _iceVelocityX += dir * effectiveSpeed * 3.8 * dt;
-                    _iceVelocityX = Math.Clamp(_iceVelocityX, -effectiveSpeed * 1.15, effectiveSpeed * 1.15);
-                    if (State != FighterState.JumpAttack && State != FighterState.JumpThrow)
-                        FacingRight = dir > 0;
-                }
-                else
-                {
-                    // Hệ số ma sát thấp: trượt từ từ mới dừng lại
-                    _iceVelocityX *= Math.Pow(0.06, dt);
-                    if (Math.Abs(_iceVelocityX) < 5) _iceVelocityX = 0;
-                }
-
-                if (Math.Abs(_iceVelocityX) > 0.1)
-                    X = ClampStageX(X + _iceVelocityX * dt);
-            }
-            else
-            {
-                _iceVelocityX = 0;
-                if (canMoveX && dir != 0)
-                {
-                    X = ClampStageX(X + dir * effectiveSpeed * dt);
-                    if (State != FighterState.JumpAttack && State != FighterState.JumpThrow)
-                        FacingRight = dir > 0;
-                }
+                X = ClampStageX(X + dir * effectiveSpeed * dt);
+                if (State != FighterState.JumpAttack && State != FighterState.JumpThrow)
+                    FacingRight = dir > 0;
             }
 
             bool isAirState = State == FighterState.Jump || State == FighterState.JumpAttack
@@ -1637,7 +1652,7 @@ namespace BleachVsNarutoMini.Entities
 
         public void TryHit(Fighter target)
         {
-            if (IsAttackLocked) return;
+            if (IsAttackLocked || IsPropHiding) return;
             if (IsDead || State == FighterState.Hurt || State == FighterState.Knockdown || State == FighterState.GetUp)
                 return;
 
@@ -1654,20 +1669,7 @@ namespace BleachVsNarutoMini.Entities
                 if (_frame != hitFrame || _lastHitFrame == _frame) return;
 
                 if (AttackBox.IntersectsWith(target.Bounds))
-                {
-                    // Trong chế độ Truy đuổi 8s: người bắt đánh thường trúng người chạy -> chết ngay lập tức
-                    if (IsChaseHunter && target.IsChaseFugitive)
-                    {
-                        target.TakeDamage(
-                            9999,
-                            stunDuration: 0.8,
-                            knockdown: true,
-                            sourceX: myCenterX,
-                            isUltimate: true);
-                        _lastHitFrame = _frame;
-                        return;
-                    }
-
+                { 
                     target.TakeDamage(
                         _cfg.AttackDamage,
                         stunDuration: isFinisher ? 0.8 : 0.55,
@@ -1820,6 +1822,19 @@ namespace BleachVsNarutoMini.Entities
             bool airHit = false, bool airSlam = false, double? customKnockbackSpeed = null)
         {
             if (IsDead) return;
+
+            // [WOW 1] Đang bị Ngưng Đọng Thời Gian: tích dồn sát thương, chờ hết 4s mới nổ một thể
+            if (IsTimeStopped)
+            {
+                OnTimeStopDamageAccumulated?.Invoke(Math.Max(1, amount));
+                return;
+            }
+
+            // [WOW 4] Nhất Kích Tất Sát 1 HP: chạm 1 đòn là K.O. ngay lập tức
+            if (IsSuddenDeath && amount > 0)
+            {
+                amount = 9999;
+            }
 
             if (IsFireRingActive)
             {
@@ -2084,7 +2099,7 @@ namespace BleachVsNarutoMini.Entities
                 return;
             }
 
-            _vy += (Gravity * GravityMultiplier) * dt;
+            _vy += Gravity * dt;
             Y += _vy * dt;
             if (FeetY >= GroundY)
             {
@@ -2107,7 +2122,7 @@ namespace BleachVsNarutoMini.Entities
             }
             else
             {
-                _vy += (Gravity * GravityMultiplier) * dt;
+                _vy += Gravity * dt;
                 Y += _vy * dt;
                 if (FeetY >= GroundY)
                 {
@@ -2179,13 +2194,18 @@ namespace BleachVsNarutoMini.Entities
             }
 
             int dir = (InputManager.IsKeyDown(_right) ? 1 : 0) - (InputManager.IsKeyDown(_left) ? 1 : 0);
+            if (IsControlsReversed) dir = -dir;
             if (dir != 0) FacingRight = dir > 0;
 
             SetClipImage(_cfg.Block, _frame);
             if (_cfg.Block.Count > 1)
                 Advance(_cfg.Block.Count, _cfg.Block.FrameTime, false, dt);
 
-            if (!InputManager.IsKeyDown(_block) || Guard <= 0)
+            bool holdingBlock = IsControlsReversed
+                ? IsActionDown(_jump, _jumpAlt)
+                : InputManager.IsKeyDown(_block);
+
+            if (!holdingBlock || Guard <= 0)
                 SetState(FighterState.Idle);
         }
 
@@ -3156,7 +3176,7 @@ namespace BleachVsNarutoMini.Entities
                 }
 
                 double prevVy = _vy;
-                _vy += (Gravity * GravityMultiplier) * dt;
+                _vy += Gravity * dt;
                 Y += _vy * dt;
 
                 if (!_hasHeldAtApex && prevVy < 0 && _vy >= 0)
@@ -3233,6 +3253,24 @@ namespace BleachVsNarutoMini.Entities
             double spawnX = FacingRight ? (BodyX + BodyW) : (BodyX - 30);
             var proj = new Projectile(this, ShurikenPrefix, spawnX, BodyTop + 20, 30, 30, 600, _cfg.ThrowDamage, FacingRight, 5, 0.05);
             OnSpawnProjectile?.Invoke(proj);
+
+            // Nếu đang bật Ảnh Phân Thân Hội Đồng -> mỗi phân thân còn sống ném thêm 1 phi tiêu
+            if (GetCloneTransforms != null)
+            {
+                int cloneDamage = Math.Max(4, (int)Math.Round(_cfg.ThrowDamage * 0.7));
+                foreach (var clone in GetCloneTransforms())
+                {
+                    double cloneBodyX = clone.X + BodyOffsetX;
+                    double cloneFeetY = clone.Y + Height - _cfg.FootPadding;
+                    double cloneBodyTop = cloneFeetY - (_cfg.BodyHeight * MiniScaleFactor);
+                    double cloneSpawnX = clone.FacingRight ? (cloneBodyX + BodyW) : (cloneBodyX - 30);
+
+                    var cloneProj = new Projectile(
+                        this, ShurikenPrefix, cloneSpawnX, cloneBodyTop + 20,
+                        30, 30, 600, cloneDamage, clone.FacingRight, 5, 0.05);
+                    OnSpawnProjectile?.Invoke(cloneProj);
+                }
+            }
         }
 
         private bool Advance(int count, double time, bool loop, double dt)
@@ -3280,8 +3318,7 @@ namespace BleachVsNarutoMini.Entities
             if (State == FighterState.Transform && s != FighterState.Transform)
                 _transformCooldownTimer = TransformCooldown;
 
-            if (!IsRicochetActive &&
-                (State == FighterState.Throw || State == FighterState.JumpThrow) &&
+            if ((State == FighterState.Throw || State == FighterState.JumpThrow) &&
                 s != FighterState.Throw && s != FighterState.JumpThrow)
             {
                 if (_consecutiveThrows >= MaxConsecutiveThrows)
@@ -3504,19 +3541,6 @@ namespace BleachVsNarutoMini.Entities
         }
 
         internal void SpawnSkillEffect(DustEffect effect) => OnSpawnEffect?.Invoke(effect);
-        // [MỚI] Chuyển toàn bộ HP, Chakra, Guard, tọa độ và hướng nhìn sang nhân vật mới khi hoán đổi
-        internal void CopyCombatStatsFrom(Fighter source)
-        {
-            SpeedBoostTimer = source.SpeedBoostTimer;
-            AttackLockTimer = source.AttackLockTimer;
-            Hp = Math.Clamp(source.Hp, 1, 300);
-            Chakra = Math.Clamp(source.Chakra, 0, MaxChakra);
-            Guard = Math.Clamp(source.Guard, 0, MaxGuard);
-            SetBodyCenterX(source.BodyCenterX);
-            SetFeetY(source.FeetPositionY);
-            SetFacing(source.FacingRight);
-            Draw();
-        }
         // [MỚI] Gán trực tiếp một mức HP mới (dùng cho Hoán đổi HP)
         internal void SetHpDirect(int targetHp)
         {
@@ -3549,11 +3573,17 @@ namespace BleachVsNarutoMini.Entities
 
         protected void Draw()
         {
+            double miniScale = MiniScaleFactor;
+            _miniScale.ScaleX = miniScale;
+            _miniScale.ScaleY = miniScale;
+            _miniScale.CenterX = 0;
+            _miniScale.CenterY = (Height * 0.5) - _cfg.FootPadding;
+
             Canvas.SetLeft(Sprite, X);
             Canvas.SetTop(Sprite, Y + _currentOffsetY);
             _flip.ScaleX = FacingRight ? 1 : -1;
 
-            if (NameTag != null && NameTag.Visibility == Visibility.Visible)
+            if (NameTag != null && NameTag.Visibility == Visibility.Visible && !IsPropHiding)
             {
                 double tagWidth = NameTag.ActualWidth > 0 ? NameTag.ActualWidth : (_displayName.Length * 7.5 + 14);
                 double tagHeight = NameTag.ActualHeight > 0 ? NameTag.ActualHeight : 20;
