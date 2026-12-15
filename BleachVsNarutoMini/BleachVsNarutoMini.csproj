@@ -14,8 +14,13 @@
 		<Resource Include="Assets\**\*.png" />
 	</ItemGroup>
 
-	<ItemGroup>
-		<Folder Include="Assets\Sounds\" />
+<ItemGroup>
+		<None Remove="Assets\Sounds\**\*.wav" />
+		<None Remove="Assets\Sounds\**\*.mp3" />
+		<Content Include="Assets\Sounds\**\*.wav" CopyToOutputDirectory="PreserveNewest" />
+		<Content Include="Assets\Sounds\**\*.mp3" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 
-</Project>
+	<ItemGroup>
+		<Folder Include="Assets\Sounds\" />
+	</ItemGroup>	</Project>
