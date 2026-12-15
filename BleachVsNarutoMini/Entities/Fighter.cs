@@ -260,6 +260,14 @@ namespace BleachVsNarutoMini.Entities
         public IReadOnlyList<Rect> Platforms { get; set; } = Array.Empty<Rect>();
         public event Action<Projectile>? OnSpawnProjectile;
         public event Action? OnNotEnoughChakra;
+        // [Âm thanh] Các sự kiện để GameWindow phát tiếng
+        public event Action<FighterState, FighterState>? OnStateChanged;   // (trạng thái cũ, trạng thái mới)
+        public event Action<int, bool, bool>? OnDamaged;                   // (máu bị trừ, là chiêu cuối, là đòn nhẹ)
+        public event Action<bool>? OnBlockedHit;                           // (đỡ được đòn, true nếu vỡ thế thủ)
+        public event Action? OnTeleport;                                   // tốc biến
+        public event Action<string>? OnSound;                              // [Âm thanh] tiếng phát đúng nhịp hoạt ảnh (tên file, không đuôi)
+        private int _swingCuedStage = -1;                                  // [Âm thanh] đòn combo nào đã phát tiếng vung
+        private void Cue(string sound) => OnSound?.Invoke(sound);          // [Âm thanh]
 
         public event Action<DustEffect>? OnSpawnEffect;
         public Fighter? Opponent { get; set; }
@@ -296,7 +304,7 @@ namespace BleachVsNarutoMini.Entities
         }
         public Func<IReadOnlyList<(double X, double Y, bool FacingRight)>>? GetCloneTransforms { get; set; }
         public Fighter? PuppetMaster { get; set; }
-        
+
         // [MỚI] Trạng thái Phép Thế Thân Khúc Gỗ (Prop Hunt)
         public bool IsPropHiding { get; private set; }
         public event Action<Fighter>? OnPropAmbushTriggered;
@@ -764,7 +772,7 @@ namespace BleachVsNarutoMini.Entities
                 attackPressed = throwPressed = ultPressed = transformPressed = false;
             }
             // [MỚI] Khi đang ẩn thân trong Khúc Gỗ: chỉ được đi bộ, nhảy giả vờ, hoặc bấm Đánh thường để Đánh Lén!
-           
+
             // [Phát thêm] Kích hoạt Tốc biến (O/6) khi đứng, chạy, nhảy HOẶC đang tung Chiêu cuối (I/5)
             bool isUltTeleport = State == FighterState.Ultimate && !_skillHasHit;
             bool canTeleport = State == FighterState.Idle || State == FighterState.Run || State == FighterState.Jump || isUltTeleport;
@@ -1400,6 +1408,7 @@ namespace BleachVsNarutoMini.Entities
         // [Phát thêm] Sinh hiệu ứng dịch chuyển riêng của nhân vật (hoặc bụi mặc định) tại vị trí hiện tại
         private void SpawnTeleportEffect()
         {
+            OnTeleport?.Invoke();   // [Âm thanh]
             if (_cfg.DashEffect is { HasFrames: true } fx)
             {
                 double dir = FacingRight ? 1 : -1;
@@ -1669,7 +1678,7 @@ namespace BleachVsNarutoMini.Entities
                 if (_frame != hitFrame || _lastHitFrame == _frame) return;
 
                 if (AttackBox.IntersectsWith(target.Bounds))
-                { 
+                {
                     target.TakeDamage(
                         _cfg.AttackDamage,
                         stunDuration: isFinisher ? 0.8 : 0.55,
@@ -1869,6 +1878,7 @@ namespace BleachVsNarutoMini.Entities
                 if (Guard >= amount)
                 {
                     Guard -= amount;
+                    OnBlockedHit?.Invoke(Guard <= 0);   // [Âm thanh]
                     if (Guard <= 0)
                     {
                         Guard = 0;
@@ -1882,11 +1892,13 @@ namespace BleachVsNarutoMini.Entities
                 {
                     int remainingDamage = (int)Math.Ceiling(amount - Guard);
                     Guard = 0;
+                    OnBlockedHit?.Invoke(true);   // [Âm thanh]
                     amount = remainingDamage;
                 }
             }
 
             Hp = Math.Max(0, Hp - amount);
+            OnDamaged?.Invoke(amount, isUltimate, lightHit);   // [Âm thanh]
             if (Hp == 0)
             {
                 _isComboLocked = false;
@@ -2256,6 +2268,14 @@ namespace BleachVsNarutoMini.Entities
             GetAttackStageRange(_attackComboStage, out _, out int endFrameExclusive, out _);
             SetClipImage(_cfg.Attack, _frame);
 
+            // [Âm thanh] Tiếng vung đòn: phát khi nhát đánh bắt đầu vung (trước khung trúng 1 hình), mỗi đòn combo một lần
+            GetAttackStageRange(_attackComboStage, out int swingStart, out _, out int swingHit);
+            if (_swingCuedStage != _attackComboStage && _frame >= Math.Max(swingStart, swingHit - 1))
+            {
+                _swingCuedStage = _attackComboStage;
+                Cue("swing");
+            }
+
             _timer += dt;
             while (_timer >= _cfg.Attack.FrameTime)
             {
@@ -2357,6 +2377,7 @@ namespace BleachVsNarutoMini.Entities
                         _frame = loopStart;
                         _timer = 0;
                         _sasukeFireStarted = true;
+                        Cue("fire_breath");   // [Âm thanh] lửa bắt đầu phun (sau khi kết ấn xong)
                         _sasukeFireTimer = 0;
                         _sasukeFireTickTimer = 0;
                         _sasukeFireSpawnTick = 0;
@@ -3250,6 +3271,7 @@ namespace BleachVsNarutoMini.Entities
 
         private void SpawnShuriken()
         {
+            Cue("shuriken_throw");   // [Âm thanh] đúng lúc phi tiêu rời tay
             double spawnX = FacingRight ? (BodyX + BodyW) : (BodyX - 30);
             var proj = new Projectile(this, ShurikenPrefix, spawnX, BodyTop + 20, 30, 30, 600, _cfg.ThrowDamage, FacingRight, 5, 0.05);
             OnSpawnProjectile?.Invoke(proj);
@@ -3300,6 +3322,8 @@ namespace BleachVsNarutoMini.Entities
 
         private void SetState(FighterState s)
         {
+            if (s != State) OnStateChanged?.Invoke(State, s);   // [Âm thanh]
+            if (s == FighterState.Attack) _swingCuedStage = -1;   // [Âm thanh]
             if ((State == FighterState.Special1 || (State == FighterState.CrouchAttack && _isToadSummonSJ))
             && s != FighterState.Special1)
             {
