@@ -1,4 +1,4 @@
-﻿using System.Windows.Input;
+using System.Windows.Input;
 
 namespace BleachVsNarutoMini.Entities
 {
@@ -113,10 +113,10 @@ namespace BleachVsNarutoMini.Entities
 
         public override void UpdateLogic(double dt)
         {
-            // Đồng bộ cửa sổ phản ứng trước khi xử lý chiêu W + I.
+
             SyncOpponentSkillInputLock(dt);
 
-            // <--- SỬA ĐOẠN NÀY: Chỉ cho kích hoạt chiêu W + I khi không bị khóa chiêu
+
             if (!IsAttackLocked)
                 TransformSkill.TryTriggerFromInput(UpKey, UltKey, UltAltKey);
 

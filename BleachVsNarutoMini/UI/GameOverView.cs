@@ -33,18 +33,15 @@ namespace BleachVsNarutoMini.UI
         private TimeSpan _lastFrame = TimeSpan.Zero;
         private bool _animating;
 
-        /// <param name="winnerName">Tên người thắng chung cuộc (null nếu hòa)</param>
-        /// <param name="winnerIndex">1 = P1 thắng, 2 = P2 thắng, 0 = Hòa</param>
-        /// <param name="p1Wins">Số hiệp P1 thắng</param>
-        /// <param name="p2Wins">Số hiệp P2 thắng</param>
+
         public GameOverView(string? winnerName, int winnerIndex = 0, int p1Wins = 0, int p2Wins = 0)
         {
-            // Bảng màu sặc sỡ tùy theo người chiến thắng
+
             Color primaryAccent = winnerIndex == 1
-                ? Color.FromRgb(0x00, 0xE5, 0xFF)   // Xanh Neon rực rỡ cho P1
+                ? Color.FromRgb(0x00, 0xE5, 0xFF)
                 : winnerIndex == 2
-                    ? Color.FromRgb(0xFF, 0x52, 0x52) // Đỏ Rực lửa cho P2
-                    : Color.FromRgb(0xFF, 0xD5, 0x4F); // Vàng Kim cho Hòa
+                    ? Color.FromRgb(0xFF, 0x52, 0x52)
+                    : Color.FromRgb(0xFF, 0xD5, 0x4F);
 
             Color secondaryAccent = winnerIndex == 1
                 ? Color.FromRgb(0x29, 0x79, 0xFF)
@@ -70,13 +67,13 @@ namespace BleachVsNarutoMini.UI
                 }
             };
 
-            // 1. Vòng hào quang tia sáng xoay phía sau bảng kết quả
+
             var sunburst = BuildSunburst(primaryAccent, secondaryAccent);
             sunburst.RenderTransformOrigin = new Point(0.5, 0.5);
             sunburst.RenderTransform = _sunburstRotate;
             root.Children.Add(sunburst);
 
-            // 2. Canvas hiệu ứng pháo giấy & hạt sáng bay lấp lánh
+
             _fxCanvas = new Canvas
             {
                 Width = MapLibrary.Width,
@@ -86,7 +83,7 @@ namespace BleachVsNarutoMini.UI
             InitConfetti(primaryAccent, secondaryAccent);
             root.Children.Add(_fxCanvas);
 
-            // 3. Khung thẻ kết quả trung tâm có hiệu ứng phóng to nảy nhẹ
+
             var panelScale = new ScaleTransform(0.6, 0.6);
             var panel = new Border
             {
@@ -117,7 +114,7 @@ namespace BleachVsNarutoMini.UI
 
             var content = new StackPanel();
 
-            // Huy hiệu vương miện / cúp vàng ở đỉnh
+
             var crownBadge = new TextBlock
             {
                 Text = winnerName == null ? "⚔️  TRẬN ĐẤU HÒA  ⚔️" : "👑  NHÀ VÔ ĐỊCH ANIMATCH  👑",
@@ -131,7 +128,7 @@ namespace BleachVsNarutoMini.UI
             };
             content.Children.Add(crownBadge);
 
-            // Chữ tiêu đề lớn rực rỡ
+
             var titleBrush = new LinearGradientBrush(
                 Colors.White,
                 primaryAccent,
@@ -145,7 +142,7 @@ namespace BleachVsNarutoMini.UI
             title.Margin = new Thickness(0, 0, 0, 10);
             content.Children.Add(title);
 
-            // Thanh phân cách phát sáng 7 sắc
+
             var divider = new Border
             {
                 Height = 3,
@@ -167,7 +164,7 @@ namespace BleachVsNarutoMini.UI
             };
             content.Children.Add(divider);
 
-            // Tên người thắng cuộc
+
             var winnerText = new TextBlock
             {
                 Text = winnerName == null ? "CẢ HAI NGANG TÀI NGANG SỨC!" : winnerName,
@@ -183,7 +180,7 @@ namespace BleachVsNarutoMini.UI
             };
             content.Children.Add(winnerText);
 
-            // Bảng tỷ số chung cuộc (BO3)
+
             var scorePill = new Border
             {
                 Background = new SolidColorBrush(Color.FromArgb(0xB0, 0x0A, 0x08, 0x12)),
@@ -204,7 +201,7 @@ namespace BleachVsNarutoMini.UI
             };
             content.Children.Add(scorePill);
 
-            // Hai nút bấm nổi bật
+
             var btnReplay = UiKit.MakeButton("🔥  CHƠI LẠI (BO3)", Replay_Click, new Thickness(0, 0, 0, 12), isPrimary: true);
             btnReplay.Height = 44;
             content.Children.Add(btnReplay);
@@ -222,7 +219,7 @@ namespace BleachVsNarutoMini.UI
                 Child = root
             };
 
-            // Kích hoạt animation mở bảng + vòng lặp pháo giấy khi hiển thị
+
             Loaded += (_, _) =>
             {
                 var popAnim = new DoubleAnimation(0.6, 1.0, TimeSpan.FromMilliseconds(420))
@@ -282,9 +279,9 @@ namespace BleachVsNarutoMini.UI
             {
                 c1,
                 c2,
-                Color.FromRgb(0xFF, 0xD7, 0x40), // Vàng kim
-                Color.FromRgb(0x69, 0xF0, 0xAE), // Xanh ngọc
-                Color.FromRgb(0xEA, 0x80, 0xFC), // Tím hồng
+                Color.FromRgb(0xFF, 0xD7, 0x40),
+                Color.FromRgb(0x69, 0xF0, 0xAE),
+                Color.FromRgb(0xEA, 0x80, 0xFC),
                 Colors.White
             };
 
@@ -345,10 +342,10 @@ namespace BleachVsNarutoMini.UI
             _lastFrame = now;
             if (dt <= 0) return;
 
-            // Xoay nhẹ vòng hào quang
+
             _sunburstRotate.Angle = (_sunburstRotate.Angle + 18.0 * dt) % 360.0;
 
-            // Cập nhật pháo giấy rơi
+
             foreach (var p in _particles)
             {
                 p.WobblePhase += dt * 4.0;

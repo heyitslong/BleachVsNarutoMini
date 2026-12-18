@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
@@ -27,7 +27,7 @@ namespace BleachVsNarutoMini.Entities
         public Image Sprite { get; }
         public bool IsFinished { get; private set; }
 
-        // [Phát thêm] Tăng kích thước bụi mặc định (220x76) và hỗ trợ scale để phóng to riêng khi đập mạnh xuống đất
+
         public DustEffect(double centerX, double targetY, bool isCenterY = false, double scale = 1.0)
             : this("Assets/effect/khiNhanVatChayNhanh/bui", 1, 7, 0.05,
                    centerX, targetY, 220 * scale, 76 * scale, isCenterY, 24 * scale, true, 0,
@@ -35,7 +35,7 @@ namespace BleachVsNarutoMini.Entities
         {
         }
 
-        // Constructor mở rộng cho mọi hiệu ứng (dịch chuyển Naruto, bụi Sasuke, sét Chidori...)
+
         public DustEffect(
             string prefix, int start, int totalFrames, double frameTime,
             double centerX, double targetY, double width, double height,
@@ -109,7 +109,7 @@ namespace BleachVsNarutoMini.Entities
                 Sprite.Source = ImageCache.Get($"{_prefix}{_start + _frame}.png");
             }
         }
-        // [THÊM MỚI] Cập nhật trực tiếp kích thước và vị trí trên 1 Sprite duy nhất
+
         public void UpdateTransform(double centerX, double targetY, double width, double height, bool facingRight)
         {
             _width = width;
@@ -119,7 +119,7 @@ namespace BleachVsNarutoMini.Entities
             _flip.ScaleX = facingRight ? 1 : -1;
             SetPosition(centerX, targetY);
         }
-        // [THÊM MỚI] Kết thúc hiệu ứng để GameWindow dọn khỏi Canvas
+
         public void Finish()
         {
             IsFinished = true;

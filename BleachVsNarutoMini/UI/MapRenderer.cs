@@ -10,20 +10,20 @@ using System.Windows.Threading;
 namespace BleachVsNarutoMini.UI
 {
 
-    //  VẼ BẢN ĐỒ LÊN MỘT CANVAS RIÊNG
+
     public static class MapRenderer
     {
         public static void Draw(Canvas layer, MapData map)
         {
             layer.Children.Clear();
-            layer.Background = map.Background;   // ImageBrush 
+            layer.Background = map.Background;
 
-            // Chỉ vẽ lưới và vạch giữa khi nền KHÔNG phải là ảnh
+
             if (!(map.Background is ImageBrush))
             {
                 var gridBrush = new SolidColorBrush(Color.FromArgb(0x14, 255, 255, 255));
 
-                // Lưới mờ trên nền cho dễ nhìn
+
                 for (double x = 64; x < MapLibrary.Width; x += 64)
                     layer.Children.Add(new Line
                     {
@@ -45,7 +45,7 @@ namespace BleachVsNarutoMini.UI
                         StrokeThickness = 1
                     });
 
-                // Vạch giữa sân
+
                 layer.Children.Add(new Line
                 {
                     X1 = MapLibrary.Width / 2,
@@ -58,7 +58,7 @@ namespace BleachVsNarutoMini.UI
                 });
             }
 
-            // Hộp và tường 
+
             foreach (var r in map.Obstacles)
             {
                 var box = new Rectangle

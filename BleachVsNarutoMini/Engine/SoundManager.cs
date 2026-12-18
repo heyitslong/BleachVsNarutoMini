@@ -5,17 +5,11 @@ using System.Windows.Media;
 
 namespace BleachVsNarutoMini.Engine
 {
-    // =================================================================
-    //  QUẢN LÝ ÂM THANH: nhạc nền (lặp lại) + hiệu ứng âm thanh (SFX)
-    //    SoundManager.PreloadFolder("back_ground_music.wav");  // gọi 1 lần lúc mở game
-    //    SoundManager.PlayMusic("back_ground_music.wav");      // nhạc nền
-    //    SoundManager.PlaySfx("swing.wav");                    // tiếng động ngắn
-    //    SoundManager.StopMusic();
-    //    SoundManager.ToggleMute();
-    // =================================================================
+
+
     public static class SoundManager
     {
-        private const int SlotsPerSound = 2;        // số bộ phát cho mỗi tiếng (để cùng một tiếng chồng lên nhau được)
+        private const int SlotsPerSound = 2;
 
         private sealed class Slot
         {
@@ -26,7 +20,7 @@ namespace BleachVsNarutoMini.Engine
         private static readonly string SoundDir =
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Sounds");
 
-        // Mỗi tên file ứng với một nhóm bộ phát đã mở sẵn (null = không tìm thấy file)
+
         private static readonly Dictionary<string, List<Slot>?> Pools = new Dictionary<string, List<Slot>?>();
         private static readonly Dictionary<string, DateTime> LastPlayed = new Dictionary<string, DateTime>();
 
@@ -36,10 +30,10 @@ namespace BleachVsNarutoMini.Engine
         private static double _musicVolume = 0.35;
         private static double _sfxVolume = 0.8;
 
-        // Bắn ra mỗi khi âm lượng hoặc trạng thái tắt tiếng thay đổi (nút âm lượng dùng để cập nhật hiển thị)
+
         public static event Action? Changed;
 
-        // Âm lượng từ 0.0 đến 1.0. Đổi giá trị là áp dụng ngay cho bài nhạc đang phát.
+
         public static double MusicVolume
         {
             get => _musicVolume;
@@ -63,11 +57,7 @@ namespace BleachVsNarutoMini.Engine
 
         public static bool IsMuted => _muted;
 
-        // ---------------------------------------------------------------
-        //  NẠP SẴN TIẾNG ĐỘNG
-        // ---------------------------------------------------------------
-        // Nạp sẵn mọi file .wav trong Assets/Sounds, trừ các file liệt kê ở "exclude"
-        // (ví dụ file nhạc nền). Gọi một lần lúc mở game.
+
         public static void PreloadFolder(params string[] exclude)
         {
             if (!Directory.Exists(SoundDir))
@@ -84,7 +74,7 @@ namespace BleachVsNarutoMini.Engine
             }
         }
 
-        // Lấy (hoặc tạo) nhóm bộ phát của một tiếng. Mỗi bộ phát mở file đúng một lần.
+
         private static List<Slot>? GetPool(string file)
         {
             List<Slot>? pool;
@@ -93,7 +83,7 @@ namespace BleachVsNarutoMini.Engine
             string? path = Resolve(file);
             if (path == null)
             {
-                Pools[file] = null;          // nhớ là không có file, khỏi báo lỗi lặp lại
+                Pools[file] = null;
                 return null;
             }
 
@@ -110,11 +100,7 @@ namespace BleachVsNarutoMini.Engine
             return pool;
         }
 
-        // ---------------------------------------------------------------
-        //  NHẠC NỀN
-        // ---------------------------------------------------------------
-        // Đang phát đúng bài này rồi thì không phát lại từ đầu
-        // (nhờ vậy nhạc liền mạch khi chuyển màn hình).
+
         public static void PlayMusic(string file, bool loop = true)
         {
             if (_music != null && _currentMusic == file) return;
@@ -151,10 +137,7 @@ namespace BleachVsNarutoMini.Engine
             _currentMusic = null;
         }
 
-        // ---------------------------------------------------------------
-        //  HIỆU ỨNG ÂM THANH
-        // ---------------------------------------------------------------
-        // minGapMs: cùng một tiếng không phát lại trong khoảng này (tránh bị chồng, rè)
+
         public static void PlaySfx(string file, double volume = 1.0, int minGapMs = 40)
         {
             if (_muted) return;
@@ -167,19 +150,17 @@ namespace BleachVsNarutoMini.Engine
             if (pool == null || pool.Count == 0) return;
             LastPlayed[file] = now;
 
-            // Chọn bộ phát đang rảnh; nếu tất cả đang bận thì phát lại từ đầu bộ đầu tiên
+
             Slot? slot = pool.Find(s => !s.Busy);
             if (slot == null) slot = pool[0];
 
             slot.Busy = true;
             slot.Player.Volume = Math.Clamp(volume * _sfxVolume, 0.0, 1.0);
-            slot.Player.Position = TimeSpan.Zero;       // tua về đầu (file đã mở sẵn nên không bị trễ)
+            slot.Player.Position = TimeSpan.Zero;
             slot.Player.Play();
         }
 
-        // ---------------------------------------------------------------
-        //  TẮT / BẬT TIẾNG
-        // ---------------------------------------------------------------
+
         public static bool ToggleMute()
         {
             _muted = !_muted;
@@ -188,7 +169,7 @@ namespace BleachVsNarutoMini.Engine
             return _muted;
         }
 
-        // Tìm file trong Assets/Sounds; không thấy thì ghi vào cửa sổ Output rồi bỏ qua (không làm game lỗi)
+
         private static string? Resolve(string file)
         {
             string path = Path.Combine(SoundDir, file);

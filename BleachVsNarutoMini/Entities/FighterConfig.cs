@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace BleachVsNarutoMini.Entities
 {
@@ -18,7 +18,7 @@ namespace BleachVsNarutoMini.Entities
         public int Frames { get; init; } = 0;
         public double FrameTime { get; init; } = 0.08;
         public string[]? CustomFiles { get; init; }
-        public double[]? FrameOffsetsY { get; init; } // [Phát thêm] Độ dịch chuyển trục Y riêng cho từng frame (> 0 hạ thấp xuống)
+        public double[]? FrameOffsetsY { get; init; }
         public int Count => CustomFiles != null ? CustomFiles.Length : Frames;
         public bool HasFrames => Count > 0 && (CustomFiles != null || !string.IsNullOrEmpty(Prefix));
 
@@ -30,7 +30,7 @@ namespace BleachVsNarutoMini.Entities
             return $"{Prefix}{Start + idx}.png";
         }
 
-        // [Phát thêm] Lấy độ bù tọa độ Y của frame hiện tại (mặc định bằng 0)
+
         public double GetOffsetY(int frameIndex)
         {
             if (FrameOffsetsY == null || FrameOffsetsY.Length == 0) return 0;
@@ -69,9 +69,9 @@ namespace BleachVsNarutoMini.Entities
         public bool StartFacingRight { get; init; } = true;
         public double FootPadding { get; init; } = 15;
         public double BodyHeight { get; init; } = 90;
-        public double KnockdownFootPadding { get; init; } = 32; // [Phát thêm] Độ hạ thấp khung hình khi nhân vật nằm ngã/gục
+        public double KnockdownFootPadding { get; init; } = 32;
 
-        // Sát thương và tầm đánh
+
         public int AttackDamage { get; init; } = 5;
         public int CrouchAttackDamage { get; init; } = 10;
         public int JumpAttackDamage { get; init; } = 8;
@@ -81,20 +81,20 @@ namespace BleachVsNarutoMini.Entities
         public int UltimateDamage { get; init; } = 35;
         public double UltimateReach { get; init; } = 35;
 
-        // Thông số lao tới khi dùng Chiêu cuối
+
         public int UltimateChargeFrames { get; init; } = 16;
         public double UltimateDashSpeed { get; init; } = 950;
         public double UltimateDashDistance { get; init; } = 420;
 
-        // Nhịp ngắt combo đánh thường
+
         public int ComboSplitFrame { get; init; } = 5;
 
-        // Hiệu ứng đạn riêng cho Special 1 (dùng cho chiêu phun lửa của Sasuke)
+
         public string Special1ProjectilePrefix { get; init; } = "";
         public int Special1ProjectileFrames { get; init; } = 10;
         public int Special1SpawnFrame { get; init; } = 8;
 
-        // Toàn bộ các bộ Animation tương ứng với các thư mục ảnh mới
+
         public AnimClip Idle { get; init; } = new();
         public AnimClip Run { get; init; } = new();
         public AnimClip Jump { get; init; } = new();
@@ -118,7 +118,7 @@ namespace BleachVsNarutoMini.Entities
         public EffectConfig? DashEffect { get; init; }
         public EffectConfig? UltimateBackEffect { get; init; }
 
-        // [Phát thêm] Thông số chiêu S + U (Cửu Vĩ Chưởng) của Naruto
+
         public string BeastPrefix { get; init; } = "";
         public int BeastFrames { get; init; } = 0;
         public int BeastBeamFrames { get; init; } = 0;
