@@ -70,7 +70,7 @@ namespace BleachVsNarutoMini.UI
             return null;
         }
 
-        // Dải giấy cuộn cổ màu vàng nâu viền mực đen như thanh tiêu đề trong ảnh mẫu
+
         public static FrameworkElement MakeScrollBanner(string title, double width = 440, double fontSize = 34)
         {
             var container = new Grid
@@ -80,7 +80,7 @@ namespace BleachVsNarutoMini.UI
                 HorizontalAlignment = HorizontalAlignment.Center
             };
 
-            // Lớp bóng dưới giấy cuộn
+
             var shadow = new Polygon
             {
                 Points = new PointCollection
@@ -92,7 +92,7 @@ namespace BleachVsNarutoMini.UI
             };
             container.Children.Add(shadow);
 
-            // Thân giấy cuộn màu parchment trầm
+
             var parchment = new Polygon
             {
                 Points = new PointCollection
@@ -162,7 +162,7 @@ namespace BleachVsNarutoMini.UI
             return grid;
         }
 
-        // Vẽ đinh tán kim loại 4 góc khung sắt như trong ảnh mẫu
+
         public static void AddCornerRivets(Grid target)
         {
             var alignments = new[]
@@ -253,9 +253,7 @@ namespace BleachVsNarutoMini.UI
         }
     }
 
-    // =========================================================================
-    //  1. MÀN HÌNH CHỜ MỞ ĐẦU (DÙNG ẢNH TRONG FOLDER map)
-    // =========================================================================
+
     public class TitleView : UserControl
     {
         public event Action? PlayClicked;
@@ -287,7 +285,7 @@ namespace BleachVsNarutoMini.UI
                 stage.Background = UiKit.DimBackground();
             }
 
-            // Keep the foreground artwork inside the image and add only the working menu buttons.
+
             var buttonPanel = new StackPanel
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -309,7 +307,7 @@ namespace BleachVsNarutoMini.UI
             Content = new Viewbox { Stretch = Stretch.Uniform, Child = stage };
         }
 
-        // Nền đêm khói bụi + vầng trăng đỏ trầm đồng bộ với ảnh mẫu
+
         internal static Grid BuildScrollMoonBackdrop()
         {
             var root = new Grid
@@ -320,7 +318,7 @@ namespace BleachVsNarutoMini.UI
                     new Point(0, 0), new Point(0, 1))
             };
 
-            // Vầng trăng đỏ thẫm mờ phía sau tiêu đề
+
             var crimsonMoon = new Ellipse
             {
                 Width = 340,
@@ -341,7 +339,7 @@ namespace BleachVsNarutoMini.UI
             };
             root.Children.Add(crimsonMoon);
 
-            // Lớp phủ tối viền (vignette)
+
             root.Children.Add(new Rectangle
             {
                 IsHitTestVisible = false,
@@ -370,9 +368,7 @@ namespace BleachVsNarutoMini.UI
         };
     }
 
-    // =========================================================================
-    //  2. TRANG CHỌN NHÂN VẬT (BÁM SÁT ẢNH MẪU image_994dc6)
-    // =========================================================================
+
     public class CharacterSelectView : UserControl
     {
         private const string AvatarFolder = "Assets/Images/Avatar/";
@@ -460,23 +456,23 @@ namespace BleachVsNarutoMini.UI
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Tiêu đề giấy cuộn
-            page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // 3 cột chính
-            page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Thanh nút đáy
+            page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            // --- HÀNG 1: TIÊU ĐỀ GIẤY CUỘN "SELECT CHARACTER" ---
+
             var banner = MenuKit.MakeScrollBanner("SELECT CHARACTER", 460, 36);
             banner.Margin = new Thickness(0, 4, 0, 10);
             Grid.SetRow(banner, 0);
             page.Children.Add(banner);
 
-            // --- HÀNG 2: BỐ CỤC 3 CỘT [THẺ P1] - [LƯỚI SẮT 2x2 + VS] - [THẺ P2] ---
+
             var bodyGrid = new Grid { Margin = new Thickness(0, 4, 0, 8) };
             bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(285) });
             bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(285) });
 
-            // CỘT TRÁI: PLAYER 1 (Xanh chàm trầm)
+
             var p1Panel = BuildCharacterDossier(
                 "PLAYER 1",
                 Color.FromRgb(0x28, 0x3D, 0x52),
@@ -491,7 +487,7 @@ namespace BleachVsNarutoMini.UI
             Grid.SetColumn(p1Panel, 0);
             bodyGrid.Children.Add(p1Panel);
 
-            // CỘT GIỮA: HUY HIỆU VS + LƯỚI SẮT 2x2 ĐÓNG ĐINH TÁN
+
             var centerWrap = new Grid
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -521,25 +517,25 @@ namespace BleachVsNarutoMini.UI
             slotGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             slotGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            // Ô 1 (Trên trái): NARUTO
+
             var narutoCell = BuildRosterCell(CharacterList[0]);
             Grid.SetRow(narutoCell, 0);
             Grid.SetColumn(narutoCell, 0);
             slotGrid.Children.Add(narutoCell);
 
-            // Ô 2 (Trên phải): SASUKE
+
             var sasukeCell = BuildRosterCell(CharacterList[1]);
             Grid.SetRow(sasukeCell, 0);
             Grid.SetColumn(sasukeCell, 1);
             slotGrid.Children.Add(sasukeCell);
 
-            // Ô 3 (Dưới trái): Ô KHÓA
+
             var lockedCell = BuildLockedCell("🔒", "");
             Grid.SetRow(lockedCell, 1);
             Grid.SetColumn(lockedCell, 0);
             slotGrid.Children.Add(lockedCell);
 
-            // Ô 4 (Dưới phải): COMING SOON
+
             var soonCell = BuildLockedCell("", "COMING\nSOON");
             Grid.SetRow(soonCell, 1);
             Grid.SetColumn(soonCell, 1);
@@ -549,7 +545,7 @@ namespace BleachVsNarutoMini.UI
             ironFrame.Child = ironContent;
             centerWrap.Children.Add(ironFrame);
 
-            // Bảng gỗ/sắt chữ VS nằm vắt lên mép trên khung lưới
+
             var vsHeader = MenuKit.MakeScrollBanner("VS", 96, 26);
             vsHeader.VerticalAlignment = VerticalAlignment.Top;
             vsHeader.HorizontalAlignment = HorizontalAlignment.Center;
@@ -558,7 +554,7 @@ namespace BleachVsNarutoMini.UI
             Grid.SetColumn(centerWrap, 1);
             bodyGrid.Children.Add(centerWrap);
 
-            // CỘT PHẢI: PLAYER 2 (Đỏ thẫm bụi)
+
             var p2Panel = BuildCharacterDossier(
                 "PLAYER 2",
                 Color.FromRgb(0x54, 0x25, 0x22),
@@ -576,7 +572,7 @@ namespace BleachVsNarutoMini.UI
             Grid.SetRow(bodyGrid, 1);
             page.Children.Add(bodyGrid);
 
-            // --- HÀNG 3: THANH ĐIỀU HƯỚNG DƯỚI CÙNG ---
+
             var bottomBar = new Grid { Margin = new Thickness(0, 4, 0, 0) };
 
             var btnBack = UiKit.MakeButton("◄  TRỞ VỀ [ESC]", (_, _) => BackClicked?.Invoke(), new Thickness(0), isPrimary: false);
@@ -613,7 +609,7 @@ namespace BleachVsNarutoMini.UI
             Grid.SetRow(bottomBar, 2);
             page.Children.Add(bottomBar);
 
-            // Hỗ trợ điều khiển bàn phím A/D cho P1 và Mũi tên trái/phải cho P2
+
             Focusable = true;
             Loaded += (_, _) => Keyboard.Focus(this);
             PreviewKeyDown += OnKeyNavigate;
@@ -681,7 +677,7 @@ namespace BleachVsNarutoMini.UI
             RenderOptions.SetBitmapScalingMode(avatar, BitmapScalingMode.NearestNeighbor);
             cellGrid.Children.Add(avatar);
 
-            // Nhãn P1 góc dưới trái
+
             var p1Badge = new Border
             {
                 Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x4E, 0x79)),
@@ -703,7 +699,7 @@ namespace BleachVsNarutoMini.UI
             };
             cellGrid.Children.Add(p1Badge);
 
-            // Nhãn P2 góc dưới phải
+
             var p2Badge = new Border
             {
                 Background = new SolidColorBrush(Color.FromRgb(0x7A, 0x22, 0x22)),
@@ -737,7 +733,7 @@ namespace BleachVsNarutoMini.UI
                 Child = cellGrid
             };
 
-            // Click chuột trái chọn cho P1, chuột phải (hoặc click lần 2) chọn cho P2
+
             frame.MouseLeftButtonDown += (_, _) =>
             {
                 _p1Id = info.Id;
@@ -810,7 +806,7 @@ namespace BleachVsNarutoMini.UI
 
             var stack = new StackPanel { Margin = new Thickness(14, 10, 14, 10) };
 
-            // Nhãn PLAYER 1 / PLAYER 2 ở góc
+
             var headerTag = new TextBlock
             {
                 Text = playerTag,
@@ -822,7 +818,7 @@ namespace BleachVsNarutoMini.UI
             };
             stack.Children.Add(headerTag);
 
-            // Ô nhập tên hiển thị trên đầu nhân vật
+
             nameInputBox = new TextBox
             {
                 MaxLength = 16,
@@ -841,7 +837,7 @@ namespace BleachVsNarutoMini.UI
             InputMethod.SetIsInputMethodEnabled(nameInputBox, true);
             stack.Children.Add(nameInputBox);
 
-            // Hình nhân vật đứng giữa phần trên thẻ
+
             poseImg = new Image
             {
                 Width = 200,
@@ -855,7 +851,7 @@ namespace BleachVsNarutoMini.UI
             RenderOptions.SetBitmapScalingMode(poseImg, BitmapScalingMode.NearestNeighbor);
             stack.Children.Add(poseImg);
 
-            // Tên nhân vật chữ in nghiêng đậm
+
             nameText = new TextBlock
             {
                 FontFamily = UiKit.DisplayFont,
@@ -866,7 +862,7 @@ namespace BleachVsNarutoMini.UI
             };
             stack.Children.Add(nameText);
 
-            // Đường kẻ ngang phân tách
+
             stack.Children.Add(new Border
             {
                 Height = 1.5,
@@ -874,7 +870,7 @@ namespace BleachVsNarutoMini.UI
                 Margin = new Thickness(0, 0, 0, 8)
             });
 
-            // Các dòng chỉ số + sao vàng
+
             typeText = AddStatLine(stack, "⚔", "TYPE:", Brushes.White);
             atkText = AddStatLine(stack, "✦", "ATTACK:", new SolidColorBrush(Color.FromRgb(0xE5, 0xA9, 0x3B)));
             spdText = AddStatLine(stack, "➤", "SPEED:", new SolidColorBrush(Color.FromRgb(0xE5, 0xA9, 0x3B)));
@@ -882,7 +878,7 @@ namespace BleachVsNarutoMini.UI
             specText = AddStatLine(stack, "🌀", "SPECIAL:", new SolidColorBrush(Color.FromRgb(0xE8, 0xDF, 0xD1)));
             ultText = AddStatLine(stack, "🔥", "ULTIMATE:", new SolidColorBrush(Color.FromRgb(0xE8, 0xDF, 0xD1)));
 
-            // Đoạn mô tả ngắn ở đáy thẻ
+
             descText = new TextBlock
             {
                 FontFamily = UiKit.BodyFont,
@@ -990,9 +986,7 @@ namespace BleachVsNarutoMini.UI
         }
     }
 
-    // =========================================================================
-    //  3. TRANG CHỌN ĐẤU TRƯỜNG & THỜI GIAN (ĐỒNG BỘ TÔNG SẮT GỈ / GIẤY CUỘN)
-    // =========================================================================
+
     public class MapSelectView : UserControl
     {
         private static readonly string[] TimeValues = { "30", "60", "90", "0" };
@@ -1018,7 +1012,7 @@ namespace BleachVsNarutoMini.UI
             banner.Margin = new Thickness(0, 0, 0, 18);
             panel.Children.Add(banner);
 
-            // Khung sắt chứa 3 đấu trường
+
             var mapFrame = new Border
             {
                 Background = new LinearGradientBrush(
@@ -1042,7 +1036,7 @@ namespace BleachVsNarutoMini.UI
             mapFrame.Child = mapGrid;
             panel.Children.Add(mapFrame);
 
-            // Khung sắt chứa thời gian
+
             var timeFrame = new Border
             {
                 Background = new LinearGradientBrush(
@@ -1091,7 +1085,7 @@ namespace BleachVsNarutoMini.UI
             string t = lastSeconds.ToString();
             _timeGroup.Select(Array.IndexOf(TimeValues, t) >= 0 ? t : "60");
 
-            // Nút điều hướng đáy
+
             var buttons = new StackPanel
             {
                 Orientation = Orientation.Horizontal,

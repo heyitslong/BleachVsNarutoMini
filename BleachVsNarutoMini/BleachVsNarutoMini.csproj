@@ -23,4 +23,9 @@
 
 	<ItemGroup>
 		<Folder Include="Assets\Sounds\" />
-	</ItemGroup>	</Project>
+		<Content Include="Assets\Audio\**\*.wav">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</Content>
+	</ItemGroup>
+
+</Project>

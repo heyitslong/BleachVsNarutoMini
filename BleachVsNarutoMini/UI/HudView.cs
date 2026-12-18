@@ -98,7 +98,7 @@ namespace BleachVsNarutoMini.UI
 
             _warnTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
             _warnTimer.Tick += OnWarnTick;
-            Unloaded += (_, _) => StopWarning(); // ➕ MỚI THÊM: dừng timer khi control bị gỡ khỏi màn hình
+            Unloaded += (_, _) => StopWarning();
         }
 
         public void SetValue(double value, double max)
@@ -109,7 +109,6 @@ namespace BleachVsNarutoMini.UI
             _bar.Value = value;
         }
 
-      
 
         public void TriggerWarning()
         {
@@ -120,7 +119,7 @@ namespace BleachVsNarutoMini.UI
             _bar.Foreground = WarnFg;
             if (!_warnTimer.IsEnabled) _warnTimer.Start();
         }
-       
+
         public void StopWarning()
         {
             _warnTimer.Stop();
@@ -170,8 +169,8 @@ namespace BleachVsNarutoMini.UI
             _bar = new ProgressBar
             {
                 Minimum = 0,
-                Maximum = 60,
-                Value = 60,
+                Maximum = 45,
+                Value = 45,
                 Background = new SolidColorBrush(Color.FromArgb(0x55, 0x11, 0x11, 0x11)),
                 Foreground = new SolidColorBrush(Color.FromArgb(0xC0, 0xD7, 0xCC, 0xC8)),
                 BorderThickness = new Thickness(0),
@@ -203,7 +202,7 @@ namespace BleachVsNarutoMini.UI
         private readonly TextBlock _timeText;
         private readonly TextBlock _roundText;
 
-        // [MỚI] 2 viên ngọc tỷ số thắng hiệp (Best of 3 - thắng 2 trận)
+
         private readonly Ellipse[] _p1WinOrbs = new Ellipse[2];
         private readonly Ellipse[] _p2WinOrbs = new Ellipse[2];
 
@@ -221,7 +220,7 @@ namespace BleachVsNarutoMini.UI
             _p1Chakra.SizeChanged += (_, e) => _p1Guard.Width = e.NewSize.Width / 3.0;
             _p2Chakra.SizeChanged += (_, e) => _p2Guard.Width = e.NewSize.Width / 3.0;
 
-            // --- PLAYER 1 ---
+
             _p1Name = new TextBlock
             {
                 Text = "PLAYER 1",
@@ -244,7 +243,7 @@ namespace BleachVsNarutoMini.UI
             SetColumn(p1Panel, 0);
             Children.Add(p1Panel);
 
-            // --- ĐỒNG HỒ & ROUND ---
+
             _timeText = new TextBlock
             {
                 Text = "60",
@@ -270,7 +269,7 @@ namespace BleachVsNarutoMini.UI
             SetColumn(centerPanel, 1);
             Children.Add(centerPanel);
 
-            // --- PLAYER 2 ---
+
             _p2Name = new TextBlock
             {
                 Text = "PLAYER 2",
@@ -374,7 +373,7 @@ namespace BleachVsNarutoMini.UI
             _p2Chakra.SetValue(p2Chakra, maxChakra);
         }
 
-        public void SetGuard(double p1Guard, double p2Guard, double maxGuard = 60, bool showP1 = false, bool showP2 = false)
+        public void SetGuard(double p1Guard, double p2Guard, double maxGuard = 45, bool showP1 = false, bool showP2 = false)
         {
             _p1Guard.Visibility = showP1 ? Visibility.Visible : Visibility.Hidden;
             _p2Guard.Visibility = showP2 ? Visibility.Visible : Visibility.Hidden;

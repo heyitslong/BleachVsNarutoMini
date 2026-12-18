@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,11 +8,8 @@ using SoundManager = BleachVsNarutoMini.Engine.SoundManager;
 
 namespace BleachVsNarutoMini.UI
 {
-    // =================================================================
-    //  THANH TRƯỢT NHỎ (tự vẽ, cùng tông màu với giao diện game)
-    //  Giá trị từ 0.0 đến 1.0. Không nhận tiêu điểm bàn phím nên
-    //  bấm vào đây không làm mất phím điều khiển nhân vật.
-    // =================================================================
+
+
     internal class MiniSlider : Grid
     {
         private const double ThumbSize = 14;
@@ -21,7 +18,7 @@ namespace BleachVsNarutoMini.UI
         private readonly Border _thumb;
         private double _value;
 
-        // Chỉ bắn khi NGƯỜI DÙNG kéo (đổi giá trị bằng code thì không bắn)
+
         public event Action<double>? ValueChanged;
         public event Action? DragCompleted;
 
@@ -39,7 +36,7 @@ namespace BleachVsNarutoMini.UI
         {
             Width = 150;
             Height = 22;
-            Background = Brushes.Transparent;      // để nhận chuột cả ở vùng trống quanh thanh
+            Background = Brushes.Transparent;
             Cursor = Cursors.Hand;
             Focusable = false;
 
@@ -117,14 +114,10 @@ namespace BleachVsNarutoMini.UI
         }
     }
 
-    // =================================================================
-    //  NÚT CHỈNH ÂM LƯỢNG
-    //  Hiện một nút loa nhỏ ở góc màn hình. Bấm vào để mở bảng gồm:
-    //  thanh nhạc nền, thanh hiệu ứng và nút tắt/bật tiếng (cũng là phím M).
-    // =================================================================
+
     public class VolumeControl : StackPanel
     {
-        // Biểu tượng loa của Windows (Segoe Fluent Icons / Segoe MDL2 Assets)
+
         private static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
         private static readonly Brush Gold = new SolidColorBrush(Color.FromRgb(0xC8, 0x9B, 0x62));
@@ -146,7 +139,7 @@ namespace BleachVsNarutoMini.UI
             VerticalAlignment = VerticalAlignment.Top;
             Margin = new Thickness(12);
 
-            // ----- Bảng chỉnh âm lượng (ẩn lúc đầu) -----
+
             var content = new StackPanel();
             content.Children.Add(new TextBlock
             {
@@ -200,7 +193,7 @@ namespace BleachVsNarutoMini.UI
                 Child = content
             };
 
-            // ----- Nút loa tròn -----
+
             _icon = new TextBlock
             {
                 FontFamily = IconFont,
@@ -237,7 +230,7 @@ namespace BleachVsNarutoMini.UI
             Children.Add(_panel);
             Children.Add(_button);
 
-            // ----- Nối với SoundManager -----
+
             _musicSlider.ValueChanged += v =>
             {
                 SoundManager.MusicVolume = v;
@@ -248,15 +241,15 @@ namespace BleachVsNarutoMini.UI
                 SoundManager.SfxVolume = v;
                 UnmuteIfNeeded(v);
             };
-            // Thả chuột khỏi thanh hiệu ứng thì phát thử một tiếng để nghe mức âm lượng
+
             _sfxSlider.DragCompleted += () => SoundManager.PlaySfx("hit_light.wav", 1.0, 150);
 
-            // Phím M hoặc nơi khác đổi âm lượng thì bảng tự cập nhật theo
+
             SoundManager.Changed += Refresh;
             Refresh();
         }
 
-        // Đặt nút ở góc trên (menu) hoặc góc dưới (đang đánh nhau, tránh đè lên thanh máu)
+
         public void MoveTo(bool top)
         {
             VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
@@ -278,10 +271,10 @@ namespace BleachVsNarutoMini.UI
             _muteLabel.Text = muted ? "BẬT TIẾNG  (M)" : "TẮT TIẾNG  (M)";
 
             double loudest = Math.Max(SoundManager.MusicVolume, SoundManager.SfxVolume);
-            if (muted || loudest < 0.01) _icon.Text = "\uE74F";      // loa gạch chéo
-            else if (loudest < 0.34) _icon.Text = "\uE993";           // loa nhỏ
-            else if (loudest < 0.67) _icon.Text = "\uE994";           // loa vừa
-            else _icon.Text = "\uE995";                               // loa to
+            if (muted || loudest < 0.01) _icon.Text = "\uE74F";
+            else if (loudest < 0.34) _icon.Text = "\uE993";
+            else if (loudest < 0.67) _icon.Text = "\uE994";
+            else _icon.Text = "\uE995";
         }
 
         private static string Percent(double v)
@@ -289,7 +282,7 @@ namespace BleachVsNarutoMini.UI
             return ((int)Math.Round(v * 100)).ToString() + "%";
         }
 
-        // Một dòng: tên | thanh trượt | số %
+
         private static StackPanel MakeRow(string label, MiniSlider slider, out TextBlock percent)
         {
             var row = new StackPanel

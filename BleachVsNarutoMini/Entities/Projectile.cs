@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -57,7 +57,7 @@ namespace BleachVsNarutoMini.Entities
             double prevX = X;
             X += _dir * Speed * dt;
 
-            // Xử lý phản xạ mép sân khi hiệu ứng Ricochet đang kích hoạt
+
             if (isRicochetActive && _bounces < 2)
             {
                 if (_dir < 0 && X <= 0)
@@ -80,7 +80,7 @@ namespace BleachVsNarutoMini.Entities
                 }
             }
 
-            // Xác định mục tiêu sau khi đã xử lý nảy tường để không bị trễ 1 frame
+
             Fighter target = ReferenceEquals(Owner, p1) ? p2 : p1;
 
             _animTimer += dt;
@@ -95,7 +95,7 @@ namespace BleachVsNarutoMini.Entities
 
             if (X < -Width || X > stageWidth + Width) { IsActive = false; return; }
 
-            // Quét toàn bộ đoạn đường phi tiêu vừa đi qua trong frame để chống xuyên người
+
             double sweepLeft = Math.Min(prevX, X);
             double sweepRight = Math.Max(prevX + Width, X + Width);
             Rect sweptBounds = new(sweepLeft, Y, sweepRight - sweepLeft, Height);
